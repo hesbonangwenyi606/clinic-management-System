@@ -932,6 +932,25 @@ html[data-theme='dark'] .login-card .login-footnote svg{color:#9ef082}
 .reference-overview-stat strong{font-size:1.65rem}
 .reference-overview-links h3{margin-top:14px}
 .reference-overview-links button{padding:7px 0}
+html[data-theme='dark'] .reference-dashboard :is(.reference-card,.reference-metrics article,.reference-toolbar form){
+  background:#1d303d;border-color:#405b6c;color:#e2edf5;
+}
+html[data-theme='dark'] .reference-dashboard :is(.reference-title p,.dashboard-empty,.reference-queue td small){color:#bfd2df}
+html[data-theme='dark'] .reference-dashboard .reference-metrics article:nth-child(even){background:#193b3b;border-color:#376663}
+html[data-theme='dark'] .reference-dashboard :is(.reference-metric-icon,.reference-overview-stat>span,.reference-overview-links button span){
+  background:#294e69;color:#b5dcff;
+}
+html[data-theme='dark'] .reference-dashboard .reference-metrics article:nth-child(even) .reference-metric-icon{background:#28534e;color:#a2e4d6}
+html[data-theme='dark'] .reference-dashboard :is(.reference-metrics strong,.reference-overview-stat strong,.reference-card-heading button,.reference-toolbar form button,.reference-overview-links button i){color:#b5dcff}
+html[data-theme='dark'] .reference-dashboard .reference-metrics article:nth-child(even) strong{color:#a2e4d6}
+html[data-theme='dark'] .reference-dashboard .reference-toolbar form input{background:transparent;color:#f1f7fb}
+html[data-theme='dark'] .reference-dashboard .reference-toolbar form input::placeholder{color:#bfd2df}
+html[data-theme='dark'] .reference-dashboard .reference-toolbar form:focus-within{border-color:#9bceff}
+html[data-theme='dark'] .reference-dashboard .reference-toolbar .reference-secondary{background:#263e4d;border-color:#648093;color:#e2edf5}
+html[data-theme='dark'] .reference-dashboard .reference-queue th{background:#263e4d;color:#e2edf5}
+html[data-theme='dark'] .reference-dashboard :is(.reference-queue th,.reference-queue td,.reference-overview-stat,.reference-overview-links button){border-color:#405b6c}
+html[data-theme='dark'] .reference-dashboard .reference-overview-links button{color:#e2edf5}
+html[data-theme='dark'] .reference-dashboard .reference-overview-links button:hover{background:#263e4d}
 @media(max-width:700px){.reference-title h1{font-size:1.75rem}.reference-metrics strong{font-size:1.55rem}}
 .workspace.desk-reference{position:relative;width:100%;min-height:100vh;margin:0;padding:0 28px 36px 288px;background:#f7f7f6;color:#0b2343}
 .desk-reference .workspace-navigation{display:none}
