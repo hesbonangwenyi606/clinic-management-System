@@ -64,3 +64,46 @@ html[data-theme="dark"] :is(.staff-activity-grid button,.patient-dashboard-grid 
   color: #e3efff;
 }
 html[data-theme="dark"] .staff-activity-grid button:hover { background: #304f69; }
+
+.reception-notifications:has(.reception-notification-message) {
+  position: fixed;
+  z-index: 30;
+  inset-inline-end: 16px;
+  top: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(390px, calc(100% - 32px));
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+  color: #14284a;
+  box-shadow: 0 10px 30px #173b7433;
+}
+.reception-notifications > div { flex: 1; min-width: 0; }
+.reception-notification-message { display: flex; align-items: flex-start; gap: 10px; overflow-wrap: anywhere; }
+.reception-notification-message p { margin: 4px 0; }
+.reception-notification-message small, .reception-notification-message p span { color: var(--muted); }
+.reception-notification-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #e7f0ff;
+  color: #075de4;
+}
+.reception-notification-dismiss {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 1.2rem;
+}
+.reception-notification-dismiss:hover { background: #dbe9ff; color: #14284a; }
+html[data-theme="dark"] .reception-notifications { background: #1d303d; color: #e4efff; }

@@ -1,6 +1,7 @@
 'use client';
 
 import StaffActivity from './staff-activity';
+import ReceptionAlerts from './reception-alerts';
 import WorkareaIcon from '../components/workarea-icon';
 import { PatientActionInput, PatientDigitsInput, PatientNameInput, patientActionLabels, type PatientAction } from './patient-inputs';
 
@@ -507,6 +508,7 @@ export default function Home() {
   const visibleVisits = visits;
   return (
     <main className={`workspace${tab === 'desk' || tab === 'dashboard' ? ' workspace-photo' : ''}${tab === 'dashboard' ? ' workspace-dashboard-photo reference-dashboard' : ''}${tab === 'desk' ? ' desk-reference' : ''}${tab !== 'desk' && tab !== 'dashboard' ? ' workarea-reference' : ''}${tab === 'employees' ? ' employees-workspace' : ''}`}>
+      {canPerform(role,'staff.read') && <ReceptionAlerts key={user.id} />}
       <aside className="reference-sidebar">
         <ApplewoodLogo className="sidebar-logo" />
         <nav aria-label="Main navigation" className="grouped-sidebar">

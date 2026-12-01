@@ -51,6 +51,8 @@ Use **Edit access** in the directory header to rename or hide workspace menus an
 
 Staff land on **Dashboard** after signing in. **Work activity** shows counters for their visible work areas, including queues, daily activity, and stock alerts where applicable. Select a counter to open its work area. The panel refreshes every minute and has a **Refresh** button. Daily counters use Africa/Nairobi time. The patient portal shows a personal activity summary from the patient’s own record.
 
+Signed-in administrators receive an in-app notification when reception registers a patient. Each alert shows the patient’s name, patient number and registration time.
+
 ## Management reports
 
 Boss and administrator accounts can open **Reports** directly from the workspace navigation, or **Departments & administration → Reports**. Accountants also have report access. Receptionists and clinicians cannot access this page or its API.

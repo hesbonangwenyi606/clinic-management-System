@@ -69,6 +69,32 @@ test('concurrent visit update is rejected without history writes',async()=>{
  const s=new VisitsService({$transaction:async fn=>fn({visit:{findUnique:async()=>({status:'WAITING'}),updateMany:async()=>({count:0})}})});
  await assert.rejects(s.updateStatus('v',{status:'IN_PROGRESS'},'actor','SUPER_ADMIN'),{status:409});
 });
+test('reception alerts follow committed patient registrations and return only identifying details', async () => {
+ const {PatientsService}=require('../dist/patients/patients.service');
+ const createdAt=new Date('2026-12-01T08:00:00.000Z');
+ let query;
+ const patients=new PatientsService({
+  auditLog:{findMany:async input=>{
+   query=input;
+   return [{id:'event-1',entityId:'patient-1',createdAt},{id:'event-2',entityId:'archived-patient',createdAt}];
+  }},
+  patient:{findMany:async ({where})=>{
+   assert.equal(where.archivedAt,null);
+   return [{id:'patient-1',firstName:'Jane',lastName:'Doe',patientNumber:'P-1',phone:'not-shared'}];
+  }},
+ });
+ assert.deepEqual((await patients.receptionAlerts('admin')).alerts,[]);
+ assert.equal(query,undefined);
+ await assert.rejects(patients.receptionAlerts('admin','invalid'),{status:400});
+ const feed=await patients.receptionAlerts('admin',createdAt.toISOString(),'previous');
+ assert.equal(query.where.action,'PATIENT_CREATED');
+ assert.deepEqual(query.where.user.OR,[{role:'RECEPTIONIST'},{additionalRoles:{has:'RECEPTIONIST'}}]);
+ assert.deepEqual(query.where.userId,{not:'admin'});
+ assert.deepEqual(query.where.OR[1],{createdAt,id:{gt:'previous'}});
+ assert.deepEqual(feed.cursor,{after:createdAt.toISOString(),afterId:'event-2'});
+ assert.deepEqual(feed.alerts,[{id:'event-1',registeredAt:createdAt.toISOString(),name:'Jane Doe',patientNumber:'P-1'}]);
+});
+
 test('patient portal resolves ownership from the signed-in account',async()=>{
  let accountQuery,patientQuery,appointmentQuery;
  const s=new OperationsService({user:{findUnique:async q=>{accountQuery=q;return {patientId:'own-patient'};}},patient:{findUnique:async()=>({archivedAt:null}),findUniqueOrThrow:async q=>{patientQuery=q;return {patientNumber:'P-own'};}},appointment:{findFirst:async q=>{appointmentQuery=q;return null;}}});

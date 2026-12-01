@@ -8,6 +8,44 @@ import { handlePatientIdNumberConflict, normalizePatientIdNumber } from './patie
 export class PatientsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async receptionAlerts(adminId: string, after?: string, afterId?: string) {
+    if (after === undefined && afterId === undefined) {
+      return {cursor:{after:new Date().toISOString()},alerts:[]};
+    }
+    const since = new Date(after ?? '');
+    if (!Number.isFinite(since.getTime()) || since.toISOString() !== after) {
+      throw new BadRequestException('Invalid registration alert cursor.');
+    }
+    const events = await this.prisma.auditLog.findMany({
+      where:{
+        action:'PATIENT_CREATED',
+        entityType:'Patient',
+        userId:{not:adminId},
+        user:{OR:[{role:'RECEPTIONIST'},{additionalRoles:{has:'RECEPTIONIST'}}]},
+        OR:[{createdAt:{gt:since}}, ...(afterId ? [{createdAt:since,id:{gt:afterId}}] : [])],
+      },
+      orderBy:[{createdAt:'asc'},{id:'asc'}],
+      select:{id:true,entityId:true,createdAt:true},
+      take:25,
+    });
+    const last = events.at(-1);
+    if (!last) return {cursor:{after,afterId},alerts:[]};
+
+    const patients = await this.prisma.patient.findMany({
+      where:{id:{in:events.map(event=>event.entityId)},archivedAt:null},
+      select:{id:true,firstName:true,lastName:true,patientNumber:true},
+    });
+    const byId = new Map(patients.map(patient=>[patient.id,patient]));
+    const alerts = events.flatMap(event=>{
+      const patient = byId.get(event.entityId);
+      return patient ? [{
+        id:event.id,registeredAt:event.createdAt.toISOString(),
+        name:`${patient.firstName} ${patient.lastName}`,patientNumber:patient.patientNumber,
+      }] : [];
+    });
+    return {cursor:{after:last.createdAt.toISOString(),afterId:last.id},alerts};
+  }
+
   async list(search?: string, pageValue?: string, pageSizeValue?: string) {
     const page = this.parsePositiveInteger(pageValue, 1, 'page');
     const pageSize = Math.min(this.parsePositiveInteger(pageSizeValue, 20, 'pageSize'), 100);
