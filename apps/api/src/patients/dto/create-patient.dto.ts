@@ -1,4 +1,4 @@
-import { Gender } from '@prisma/client';
+import { Gender, PatientAction } from '@prisma/client';
 import { IsDateString, IsEmail, IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 
 export class CreatePatientDto {
@@ -25,6 +25,12 @@ export class CreatePatientDto {
   @IsOptional()
   @IsEnum(Gender)
   gender?: Gender;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  @Matches(/\S/, { message: 'ID Number cannot be blank.' })
+  idNumber?: string | null;
 
   @IsOptional()
   @IsString()
@@ -55,6 +61,10 @@ export class CreatePatientDto {
   @IsString()
   @MaxLength(2000)
   allergies?: string;
+
+  @IsOptional()
+  @IsEnum(PatientAction)
+  patientAction?: PatientAction | null;
 
   @IsOptional()
   @IsString()

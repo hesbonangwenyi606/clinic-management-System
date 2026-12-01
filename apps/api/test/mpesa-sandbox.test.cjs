@@ -38,6 +38,30 @@ test('STK requests fail closed when sandbox configuration is missing', async () 
   finally { if(saved===undefined)delete process.env.MPESA_ENVIRONMENT;else process.env.MPESA_ENVIRONMENT=saved; }
 });
 
+test('OAuth errors distinguish connection failure from refused credentials before creating a payment attempt', async t => {
+  const config={MPESA_ENVIRONMENT:'sandbox',MPESA_CONSUMER_KEY:'key',MPESA_CONSUMER_SECRET:'secret',MPESA_SHORTCODE:'174379',MPESA_PASSKEY:'passkey',MPESA_CALLBACK_URL:'https://example.test/api/v1/mpesa/callback'};
+  const saved=Object.fromEntries(Object.keys(config).map(key=>[key,process.env[key]]));
+  const originalFetch=global.fetch;
+  t.after(()=>{
+    global.fetch=originalFetch;
+    for (const [key,value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  });
+  Object.assign(process.env,config);
+  let attempts=0;
+  const service=new MpesaService({mpesaAttempt:{create:async()=>{attempts++;}}});
+  const start=()=>service.start({patient:{firstName:'Jane',lastName:'Doe'},phone:'0712345678',amount:10},{sub:'u'});
+  global.fetch=async()=>{throw new TypeError('fetch failed');};
+  await assert.rejects(start(),{status:503,message:/No STK Push was sent.*could not reach/});
+  global.fetch=async()=>new Response(null,{status:401});
+  await assert.rejects(start(),{status:503,message:/No STK Push was sent.*refused authentication/});
+  global.fetch=async()=>new Response('invalid',{status:200});
+  await assert.rejects(start(),{status:503,message:/No STK Push was sent.*invalid authentication response/});
+  assert.equal(attempts,0);
+});
+
 test('callback does not record a payment when amount or phone does not match', async () => {
   const token='a'.repeat(64);let transactions=0;
   const db={mpesaAttempt:{findUnique:async ({where})=>{assert.equal(where.tokenHash,createHash('sha256').update(token).digest('hex'));return {id:'a',status:'PENDING',checkoutId:'checkout',amount:100,phone:'254712345678'};}},$transaction:async()=>{transactions++;}};

@@ -2,7 +2,7 @@ import { canPerform, rolesFor } from '@cms/access';
 import { Controller, Patch, Delete, Get, Param, ParseUUIDPipe, Post, Query, Body } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { AuthenticatedUser } from '../auth/auth.types';
+import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { Roles } from '../auth/roles.decorator';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
@@ -22,10 +22,16 @@ export class PatientsController {
     return this.patients.list(search, page, pageSize);
   }
 
+  @Get('summary')
+  @Roles(...(rolesFor('patients.read') as UserRole[]))
+  summary() {
+    return this.patients.summary();
+  }
+
   @Get(':id')
   @Roles(...(rolesFor('patients.read') as UserRole[]))
   get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.patients.get(id, user.sub, canPerform(user.role, 'invoices.read'));
+    return this.patients.get(id, user.sub, canPerform(assignedRoles(user), 'invoices.read'));
   }
 
   @Post()

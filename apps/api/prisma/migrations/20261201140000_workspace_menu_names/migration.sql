@@ -1,0 +1,3 @@
+ALTER TABLE "WorkspaceMenuDefault"
+ADD COLUMN "labels" JSONB NOT NULL DEFAULT '{}',
+ADD COLUMN "shortcuts" JSONB NOT NULL DEFAULT '[]';

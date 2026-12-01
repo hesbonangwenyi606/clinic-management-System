@@ -32,26 +32,21 @@ export function PatientDigitsInput(props: InputProps) {
     }} />;
 }
 
-export function PatientAllergyInput({ value }: { value?: string | null }) {
-  const existing = value?.trim();
-  const choice = !existing ? undefined : existing.toLowerCase() === 'no' ? 'No' : 'Yes';
-  const details = choice === 'Yes' && existing?.toLowerCase() !== 'yes' ? value ?? '' : '';
-  return <fieldset className="patient-allergies">
-    <legend>Allergies</legend>
-    <div className="patient-allergy-options">
-      {['Yes', 'No'].map(option => <label key={option}>
-        <input type="radio" name="allergyChoice" value={option} defaultChecked={choice === option} />
-        {option}
-      </label>)}
-    </div>
-    <label className="patient-allergy-details">Allergy details
-      <input name="allergyDetails" maxLength={2000} defaultValue={details} />
-    </label>
-  </fieldset>;
-}
+export const patientActionLabels = {
+  EMERGENCY: 'Emergency',
+  URGENT: 'Urgent',
+  ROUTINE: 'Routine',
+};
 
-export function readPatientAllergies(form: FormData) {
-  const choice = form.get('allergyChoice');
-  if (choice === 'Yes') return String(form.get('allergyDetails') ?? '').trim() || 'Yes';
-  return choice === 'No' ? 'No' : null;
+export type PatientAction = keyof typeof patientActionLabels;
+
+export function PatientActionInput({ value }: { value?: PatientAction | null }) {
+  return <label>Patient Action
+    <select name="patientAction" defaultValue={value ?? ''} required>
+      <option value="" disabled>Select patient action</option>
+      {Object.entries(patientActionLabels).map(([action, label]) =>
+        <option key={action} value={action}>{label}</option>
+      )}
+    </select>
+  </label>;
 }

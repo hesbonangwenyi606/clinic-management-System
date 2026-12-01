@@ -14,7 +14,7 @@ export function LoadingState({ label = 'Loading clinic workspace…' }: { label?
   );
 }
 
-export function AnimatedDialog({ title, children, onClose, closeLabel = 'Close record', dismissible = true }: { title: string; children: ReactNode; onClose: () => void; closeLabel?: string; dismissible?: boolean }) {
+export function AnimatedDialog({ title, children, onClose, closeLabel = 'Close record', dismissible = true, className }: { title: string; children: ReactNode; onClose: () => void; closeLabel?: string; dismissible?: boolean; className?: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [closing, setClosing] = useState(false);
   const closeRef = useRef(onClose);
@@ -40,7 +40,7 @@ export function AnimatedDialog({ title, children, onClose, closeLabel = 'Close r
   }, [closing]);
 
   return (
-    <dialog ref={dialogRef} aria-label={title} className={`panel patient-chart motion-dialog${closing ? ' is-closing' : ''}`}
+    <dialog ref={dialogRef} aria-label={title} className={`panel patient-chart motion-dialog${className ? ' ' + className : ''}${closing ? ' is-closing' : ''}`}
       onCancel={(event) => { event.preventDefault(); if (dismissible) setClosing(true); }}
       onClick={(event) => { if (dismissible && event.target === event.currentTarget) {
         const rect = event.currentTarget.getBoundingClientRect();

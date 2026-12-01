@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@
 import { Reflector } from '@nestjs/core';
 import { UserRole } from '@prisma/client';
 import { ROLES_KEY } from './roles.decorator';
-import { AuthenticatedRequest } from './auth.types';
+import { assignedRoles, AuthenticatedRequest } from './auth.types';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { SERVICE_AUTHORIZED } from './service-authorized.decorator';
 
@@ -22,7 +22,7 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('No access policy is configured for this operation.');
     }
     const { user } = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    if (!user || !roles.includes(user.role)) {
+    if (!user || !assignedRoles(user).some(role => roles.includes(role))) {
       throw new ForbiddenException('Your role does not have access to this operation.');
     }
     return true;

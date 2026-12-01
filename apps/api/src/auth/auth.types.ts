@@ -8,6 +8,11 @@ export interface AuthenticatedUser {
   firstName: string;
   lastName: string;
   role: UserRole;
+  additionalRoles?: UserRole[];
+}
+
+export function assignedRoles(user: Pick<AuthenticatedUser, 'role' | 'additionalRoles'>): UserRole[] {
+  return [user.role, ...(user.additionalRoles ?? [])];
 }
 
 export interface AuthenticatedRequest extends Request {

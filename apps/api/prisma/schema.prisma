@@ -49,6 +49,18 @@ enum Gender {
   NOT_SPECIFIED
 }
 
+model WorkspaceMenuDefault {
+  id        Int      @id
+  menuItems String[]
+  labels    Json     @default("{}")
+  shortcuts Json     @default("[]")
+}
+
+model RoleMenuDefault {
+  role UserRole @id
+  menuItems String[]
+}
+
 model User {
   expensesRecorded Expense[] @relation("Expense_recordedBy")
   appointmentsCreated Appointment[] @relation("Appointment_createdBy")
@@ -66,9 +78,16 @@ model User {
   email        String       @unique
   sessionVersion Int @default(0)
   passwordHash String
+  temporaryPasswordExpiresAt DateTime?
+  temporaryPasswordFailures Int @default(0)
+  profilePhoto String?
   firstName    String
   lastName     String
   role         UserRole
+  additionalRoles UserRole[] @default([])
+  employeeIdNumber String?
+  employeeContact String?
+  menuItems Json?
   active       Boolean      @default(true)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
@@ -92,10 +111,17 @@ model PasswordRecovery {
   createdAt      DateTime @default(now())
 }
 
+enum PatientAction {
+  EMERGENCY
+  URGENT
+  ROUTINE
+}
+
 model Patient {
   id              String   @id @default(uuid()) @db.Uuid
   patientNumber   String   @unique @default(dbgenerated("('P-'::text || nextval('patient_number_seq'::regclass))"))
   legacyPatientNumber String? @unique
+  idNumber        String?  @unique
   firstName       String
   lastName        String
   dateOfBirth     DateTime?
@@ -107,6 +133,7 @@ model Patient {
   emergencyContact String?
   nextOfKin       String?
   allergies       String?
+  patientAction   PatientAction?
   medicalAlerts   String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

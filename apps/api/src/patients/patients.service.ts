@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { Prisma } from '@prisma/client';
+import { handlePatientIdNumberConflict, normalizePatientIdNumber } from './patient-id-number';
 
 @Injectable()
 export class PatientsService {
@@ -45,6 +46,21 @@ export class PatientsService {
     ]);
 
     return { items, page, pageSize, total };
+  }
+
+  async summary() {
+    const groups = await this.prisma.patient.groupBy({
+      by: ['patientAction'],
+      where: { archivedAt: null },
+      _count: { _all: true },
+    });
+    const actions = { EMERGENCY: 0, URGENT: 0, ROUTINE: 0 };
+    let total = 0;
+    for (const group of groups) {
+      total += group._count._all;
+      if (group.patientAction) actions[group.patientAction] = group._count._all;
+    }
+    return { total, actions };
   }
 
   async get(id: string, userId?: string, includePayments = false) {
@@ -93,6 +109,7 @@ export class PatientsService {
       const patient = await transaction.patient.create({
         data: {
           ...data,
+          idNumber: normalizePatientIdNumber(data.idNumber),
           firstName: data.firstName.trim(),
           lastName: data.lastName.trim(),
           email: data.email?.trim().toLowerCase(),
@@ -108,7 +125,7 @@ export class PatientsService {
         },
       });
       return patient;
-    });
+    }).catch(handlePatientIdNumberConflict);
   }
 
   async update(id: string, data: Partial<CreatePatientDto> & {expectedUpdatedAt?:string}, userId: string) {
@@ -123,8 +140,10 @@ export class PatientsService {
       if(data.firstName!==undefined)patch.firstName=data.firstName.trim();
       if(data.lastName!==undefined)patch.lastName=data.lastName.trim();
       if(data.gender!==undefined)patch.gender=data.gender;
+      if(data.patientAction!==undefined)patch.patientAction=data.patientAction;
       if(data.dateOfBirth!==undefined)patch.dateOfBirth=data.dateOfBirth?new Date(data.dateOfBirth):null;
       if (data.age !== undefined) patch.age = data.age;
+      if (data.idNumber !== undefined) patch.idNumber = normalizePatientIdNumber(data.idNumber);
       for(const field of ['phone','email','address','emergencyContact','nextOfKin','allergies','medicalAlerts'] as const) {
         if(data[field]!==undefined)patch[field]=data[field]?.trim()||null;
       }
@@ -132,7 +151,7 @@ export class PatientsService {
       const patient = await tx.patient.update({where:{id},data:patch});
       await tx.auditLog.create({data:{userId,action:'PATIENT_UPDATED',entityType:'Patient',entityId:id}});
       return patient;
-    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable}).catch(handlePatientIdNumberConflict);
   }
 
   async remove(id: string, userId: string) {

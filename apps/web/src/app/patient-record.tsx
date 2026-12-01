@@ -1,17 +1,17 @@
 'use client';
 
 import { useState, FormEvent } from 'react';
-import { canPerform } from '@cms/access';
+import { type RoleSet, canPerform } from '@cms/access';
 import EncounterChart from './encounter-chart';
-import { PatientAllergyInput, PatientDigitsInput, PatientNameInput, readPatientAllergies } from './patient-inputs';
+import { PatientActionInput, PatientDigitsInput, PatientNameInput, patientActionLabels, type PatientAction } from './patient-inputs';
 import { api } from '../lib/api';
 import { AnimatedDialog, LoadingState } from '../components/motion';
 
 type RecordData = {
   patientNumber: string; firstName: string; lastName: string; gender: string; updatedAt:string;
   age?: number | null; dateOfBirth?: string | null; phone?: string | null; email?: string | null;
-  address?: string | null; emergencyContact?: string | null; nextOfKin?: string | null;
-  allergies?: string | null; medicalAlerts?: string | null; archivedAt?: string | null;
+  idNumber?: string | null; address?: string | null; emergencyContact?: string | null; nextOfKin?: string | null;
+  patientAction?: PatientAction | null; allergies?: string | null; medicalAlerts?: string | null; archivedAt?: string | null;
   visits: {id: string; visitNumber: string; status: string; reason: string; archivedAt?: string | null; amountPaidCents?: number}[];
 };
 
@@ -26,7 +26,7 @@ function ageFromDateOfBirth(dateOfBirth?: string | null) {
   return age >= 0 && age <= 999 ? age : null;
 }
 
-export default function PatientChart({id, role, onChanged}: {id: string; role: string; onChanged: () => Promise<void>}) {
+export default function PatientChart({id, role, onChanged}: {id: string; role: RoleSet; onChanged: () => Promise<void>}) {
   const [patient, setPatient] = useState<RecordData | null>(null);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view');
@@ -37,10 +37,12 @@ export default function PatientChart({id, role, onChanged}: {id: string; role: s
   const details: [string, string | null | undefined][] = patient ? [
     ['Name', `${patient.firstName} ${patient.lastName}`],
     ['Patient number', patient.patientNumber],
+    ['ID Number', patient.idNumber],
     ['Age', age?.toString()],
     ['Gender', patient.gender === 'NOT_SPECIFIED' ? null : patient.gender.replaceAll('_', ' ')],
     ['Phone', patient.phone], ['Email', patient.email], ['Address', patient.address],
     ['Emergency contact', patient.emergencyContact], ['Next of kin', patient.nextOfKin],
+    ['Patient Action', patient.patientAction ? patientActionLabels[patient.patientAction] : null],
     ['Allergies', patient.allergies], ['Medical alerts', patient.medicalAlerts],
   ] : [];
   async function load() {
@@ -51,9 +53,7 @@ export default function PatientChart({id, role, onChanged}: {id: string; role: s
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = new FormData(e.currentTarget); setBusy(true); setError('');
     const body = Object.fromEntries(Array.from(form.entries()).map(([key, value]) => [key, value === '' ? null : value]));
-    delete body.allergyChoice;
-    delete body.allergyDetails;
-    body.allergies = readPatientAllergies(form);
+    body.idNumber = String(form.get('idNumber') ?? '').trim() || null;
     const enteredAge = body.age === null ? null : Number(body.age);
     delete body.age;
     for (const field of ['firstName', 'lastName', 'emergencyContact'] as const) {
@@ -99,9 +99,10 @@ export default function PatientChart({id, role, onChanged}: {id: string; role: s
           <label>Phone<input name="phone" defaultValue={patient.phone || ''} maxLength={30}/></label>
           <label>Email<input name="email" type="email" defaultValue={patient.email || ''} maxLength={254}/></label>
           <label className="full">Address<input name="address" defaultValue={patient.address || ''} maxLength={500}/></label>
+          <label>ID Number<input name="idNumber" maxLength={50} defaultValue={patient.idNumber ?? ''} /></label>
           <label>Emergency contact<PatientDigitsInput name="emergencyContact" defaultValue={patient.emergencyContact || ''} /></label>
           <label>Next of kin<input name="nextOfKin" defaultValue={patient.nextOfKin || ''} maxLength={200}/></label>
-          <PatientAllergyInput value={patient.allergies} />
+          <PatientActionInput value={patient.patientAction} />
           <label className="full">Medical alerts<textarea name="medicalAlerts" defaultValue={patient.medicalAlerts || ''} maxLength={2000}/></label>
           <button className="wide-button" disabled={busy}>{busy ? 'Saving…' : 'Save patient'}</button>
           <button type="button" className="quiet-button" disabled={busy} onClick={() => setMode('view')}>Cancel</button>

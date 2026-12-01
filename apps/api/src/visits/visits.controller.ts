@@ -2,7 +2,7 @@ import { rolesFor } from '@cms/access';
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { AuthenticatedUser } from '../auth/auth.types';
+import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { Roles } from '../auth/roles.decorator';
 import { CreateVisitDto } from './dto/create-visit.dto';
 import { UpdateVisitStatusDto } from './dto/update-visit-status.dto';
@@ -17,7 +17,7 @@ export class VisitsController {
   @Get()
   @Roles(...(rolesFor('visits.read') as UserRole[]))
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: ListQuery) {
-    return this.visits.list(query.status,user.role,query);
+    return this.visits.list(query.status,assignedRoles(user),query);
   }
   @Get('summary')
   @Roles(...(rolesFor('visits.read') as UserRole[]))
@@ -48,6 +48,6 @@ export class VisitsController {
     @Body() body: UpdateVisitStatusDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.visits.updateStatus(id, body, user.sub, user.role);
+    return this.visits.updateStatus(id, body, user.sub, assignedRoles(user));
   }
 }

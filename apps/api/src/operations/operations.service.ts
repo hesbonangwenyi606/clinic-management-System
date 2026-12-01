@@ -1,10 +1,12 @@
 import { parseReportFilters, ReportFilters } from '../reports/report-filters';
-import { ADMIN_ROLES, STAFF_ROLES, careDepartmentsFor, rolesFor } from '@cms/access';
+import { ADMIN_ROLES, STAFF_MENU_KEYS, STAFF_ROLES, canPerform, careDepartmentsFor, hasAnyRole, modulesFor, rolesFor, staffMenusFor } from '@cms/access';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
-import { AuthenticatedUser } from '../auth/auth.types';
+import { validateNewPassword } from '../auth/password-policy';
+import { createTemporaryPassword } from '../auth/temporary-password';
+import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { ListQuery, pagination } from '../common/pagination';
 import { isUUID } from 'class-validator';
 import { UpdateEmployeeDto, ExpenseDto, AppointmentDto, CareDto, InvoiceDto, LabDto, MovementDto, PaymentDto, PrescriptionDto, StaffDto, StockDto } from './operations.dto';
@@ -13,13 +15,14 @@ const ADMINS = ADMIN_ROLES;
 export const ACCESS: Record<string, string[]> = Object.fromEntries(
   ['care', 'labs', 'stock', 'movements', 'prescriptions', 'invoices', 'appointments', 'expenses', 'staff', 'reports', 'audit'].map(area => [area, rolesFor(area + '.read')]),
 );
+const employeeProfile = { employeeIdNumber: true, employeeContact: true };
 const patient = { select: { patientNumber: true, firstName: true, lastName: true } };
 const visit = { select: { id:true, visitNumber:true, status:true, patient } };
 @Injectable()
 export class OperationsService {
   constructor(private readonly db: PrismaService) {}
   allow(user: AuthenticatedUser, area: string, roles = ACCESS[area]) {
-    if (!ADMINS.includes(user.role) && !roles?.includes(user.role)) throw new ForbiddenException('Your role cannot perform this action.');
+    if (!hasAnyRole(assignedRoles(user), ADMINS) && !hasAnyRole(assignedRoles(user), roles ?? [])) throw new ForbiddenException('Your role cannot perform this action.');
   }
   async transaction<T>(user: AuthenticatedUser, action: string, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try {
@@ -54,7 +57,7 @@ export class OperationsService {
     const paged = {skip,take};
     switch (area) {
       case 'care': {
-        const departments = careDepartmentsFor(user.role);
+        const departments = careDepartmentsFor(assignedRoles(user));
         if (query.department && !departments.includes(query.department)) throw new ForbiddenException('Department is unavailable.');
         return this.db.careEntry.findMany({ where: {...visitWhere,department:query.department ?? {in:departments}},include:{visit,amendments:{orderBy:{createdAt:'asc'}}},orderBy,...paged });
       }
@@ -73,7 +76,7 @@ export class OperationsService {
         if (query.status && !['BOOKED','ATTENDED','CANCELLED'].includes(query.status)) throw new BadRequestException('Invalid appointment status.');
         return this.db.appointment.findMany({where:{status:query.status,...(text?{patient:{OR:[{firstName:text},{lastName:text},{patientNumber:text}]}}:{})},include:{patient},orderBy:[{scheduledAt:'asc'},{id:'asc'}],...paged});
       case 'expenses': return this.db.expense.findMany({where:text?{OR:[{description:text},{reference:text}]}:undefined,orderBy,...paged});
-      case 'staff': return this.db.user.findMany({select:{id:true,email:true,firstName:true,lastName:true,role:true,active:true},orderBy:{firstName:'asc'}});
+      case 'staff': return this.db.user.findMany({select:{id:true,email:true,firstName:true,lastName:true,role:true,additionalRoles:true,menuItems:true,active:true,...employeeProfile},orderBy:{firstName:'asc'}});
       case 'audit': return this.db.auditLog.findMany({where:text?{OR:[{action:text},{entityId:text}]}:undefined,include:{user:{select:{firstName:true,lastName:true}}},orderBy,...paged});
       default: throw new NotFoundException('Unknown module.');
     }
@@ -82,12 +85,20 @@ export class OperationsService {
     this.allow(user, 'care', rolesFor('care.' + data.department.toLowerCase()));
     if (!data.summary.trim()) throw new BadRequestException('Summary is required.');
     if (Object.keys(data.details).length > 30 || JSON.stringify(data.details).length > 12000 || Object.values(data.details).some(v => typeof v !== 'string' && typeof v !== 'number')) throw new BadRequestException('Invalid care details.');
-    const fields: Record<string,string[]> = { TRIAGE:['temperature','systolic','diastolic','pulse','weight','oxygen'], CLINICAL:['diagnosis','plan'], RECOVERY:['observation'], CATERING:['diet','restrictions'] };
+    const ranges = new Map<string,[number,number?]>([
+      ['temperature',[25,45]], ['systolic',[30,300]], ['diastolic',[10,200]],
+      ['pulse',[10,300]], ['weight',[0.1,700]], ['oxygen',[1,100]],
+      ['respiratoryRate',[0]], ['height',[0.1]], ['rbs',[0]],
+    ]);
+    const fields: Record<string,string[]> = { TRIAGE:[...ranges.keys()], CLINICAL:['diagnosis','plan'], RECOVERY:['observation'], CATERING:['diet','restrictions'] };
     if (Object.keys(data.details).some(key => !fields[data.department].includes(key))) throw new BadRequestException('Unknown care detail.');
-    const ranges: Record<string,[number,number]> = { temperature:[25,45],systolic:[30,300],diastolic:[10,200],pulse:[10,300],weight:[0.1,700],oxygen:[1,100] };
     for (const [key,value] of Object.entries(data.details)) {
-      if (data.department === 'TRIAGE' && (typeof value !== 'number' || !Number.isFinite(value) || value < ranges[key][0] || value > ranges[key][1])) throw new BadRequestException('Vital signs are outside the supported input range.');
-      if (data.department !== 'TRIAGE' && typeof value !== 'string') throw new BadRequestException('Care details must be text.');
+      if (data.department === 'TRIAGE') {
+        const [min,max = Infinity] = ranges.get(key)!;
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || (key === 'respiratoryRate' && !Number.isInteger(value))) {
+          throw new BadRequestException('Vital signs are outside the supported input range.');
+        }
+      } else if (typeof value !== 'string') throw new BadRequestException('Care details must be text.');
     }
     return this.transaction(user, 'CARE_RECORDED', async tx => { await this.openVisit(tx, data.visitId); return tx.careEntry.create({ data: { ...data, summary:data.summary.trim(), details: data.details as Prisma.InputJsonObject, recordedBy: user.sub } }); });
   }
@@ -179,14 +190,20 @@ export class OperationsService {
   }
   async staff(data: StaffDto, user: AuthenticatedUser) {
     this.allow(user,'staff');
-    if (Buffer.byteLength(data.password) > 72) throw new BadRequestException('Password must fit within 72 UTF-8 bytes.');
+    if (data.password != null) validateNewPassword(data.password);
     if (data.role !== 'PATIENT' && data.patientId) throw new BadRequestException('Only patient accounts may link to a patient record.');
-    if (data.role === 'CLINIC_ADMIN' && user.role !== 'SUPER_ADMIN') throw new ForbiddenException('Only a super administrator can assign clinic administrators.');
-    const passwordHash = await hash(data.password,12);
-    return this.transaction(user,'STAFF_CREATED',async tx => {
+    if (data.role === 'PATIENT' && data.additionalRoles?.length) throw new BadRequestException('Patient accounts cannot have staff roles.');
+    const [primaryRole, ...additionalRoles] = data.role === 'PATIENT' ? [UserRole.PATIENT] : this.staffRoles([data.role, ...(data.additionalRoles ?? [])]);
+    if (primaryRole === 'CLINIC_ADMIN' && user.role !== 'SUPER_ADMIN') throw new ForbiddenException('Only a super administrator can assign clinic administrators.');
+    const menuItems = this.employeeMenu(data.menuItems ?? null, [primaryRole, ...additionalRoles]);
+    const profile = data.role === 'PATIENT' ? {} : this.employeeProfileData(data);
+    const temporary = data.password == null ? createTemporaryPassword() : null;
+    const passwordHash = await hash(temporary?.password ?? data.password!,12);
+    const employee = await this.transaction(user,'STAFF_CREATED',async tx => {
       if (data.role === 'PATIENT') await this.activePatient(tx,data.patientId);
-      return tx.user.create({ data: { email:data.email.trim().toLowerCase(), firstName:data.firstName.trim(), lastName:data.lastName.trim(), role:data.role as UserRole, patientId:data.patientId, passwordHash }, select: { id:true, email:true, role:true } });
+      return tx.user.create({ data: { email:data.email.trim().toLowerCase(), firstName:data.firstName.trim(), lastName:data.lastName.trim(), role:primaryRole, additionalRoles, patientId:data.patientId, passwordHash, temporaryPasswordExpiresAt:temporary?.temporaryPasswordExpiresAt, ...profile, ...(data.menuItems == null ? {} : {menuItems}) }, select: { id:true, email:true, role:true, additionalRoles:true } });
     });
+    return temporary ? {...employee,...temporary} : employee;
   }
   private async activePatient(tx: Prisma.TransactionClient, id?: string | null) {
     if (!id) throw new BadRequestException('A patient record is required.');
@@ -194,16 +211,25 @@ export class OperationsService {
     if (!record) throw new NotFoundException('Patient was not found.');
     if (record.archivedAt) throw new BadRequestException('Archived patients cannot access the portal.');
   }
-  updateRole(id: string, role: string, user: AuthenticatedUser) {
+  private staffRoles(requested: string[]): UserRole[] {
+    const unique = [...new Set(requested)];
+    if (!unique.length || unique.some(role => !STAFF_ROLES.includes(role))) throw new BadRequestException('Choose at least one valid staff role.');
+    if (unique.includes('CLINIC_ADMIN')) {
+      return [UserRole.CLINIC_ADMIN, ...unique.filter(role => role !== 'CLINIC_ADMIN') as UserRole[]];
+    }
+    return unique as UserRole[];
+  }
+
+  updateRole(id: string, requested: string | string[], user: AuthenticatedUser) {
     this.allow(user,'staff',rolesFor('staff.update'));
     if (id === user.sub) throw new BadRequestException('You cannot change your own role.');
-    if (!STAFF_ROLES.includes(role)) throw new BadRequestException('Choose a valid staff role.');
+    const [role, ...additionalRoles] = this.staffRoles(typeof requested === 'string' ? [requested] : requested);
     return this.transaction(user,'STAFF_ROLE_CHANGED',async tx => {
       const target = await tx.user.findUnique({where:{id}});
       if (!target) throw new NotFoundException('Staff member was not found.');
       if (target.role === 'PATIENT' || target.role === 'SUPER_ADMIN') throw new ForbiddenException('This account role cannot be changed.');
       if (user.role !== 'SUPER_ADMIN' && (target.role === 'CLINIC_ADMIN' || role === 'CLINIC_ADMIN')) throw new ForbiddenException('Only a super administrator can assign or manage clinic administrators.');
-      return tx.user.update({where:{id},data:{role:role as UserRole},select:{id:true,role:true}});
+      return tx.user.update({where:{id},data:{role,additionalRoles},select:{id:true,role:true,additionalRoles:true}});
     });
   }
   private async manageableEmployee(tx: Prisma.TransactionClient, id: string, user: AuthenticatedUser) {
@@ -212,24 +238,112 @@ export class OperationsService {
     if (target.role === 'SUPER_ADMIN' || (target.role === 'CLINIC_ADMIN' && user.role !== 'SUPER_ADMIN')) throw new ForbiddenException('This administrator account cannot be managed by your account.');
     return target;
   }
+  private employeeMenu(menuItems: string[] | null, roles: UserRole[]) {
+    if (menuItems === null) return Prisma.DbNull;
+    const allowed = staffMenusFor(roles);
+    if (roles.includes('PATIENT') || menuItems.some(key => !allowed.includes(key))) {
+      throw new BadRequestException('Choose menus available to this employee.');
+    }
+    return menuItems;
+  }
+  private editableAccessRole(requested: string, user: AuthenticatedUser): UserRole {
+    this.allow(user, 'staff', rolesFor('staff.update'));
+    const [role] = this.staffRoles([requested]);
+    if (role === 'CLINIC_ADMIN' && user.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only a super administrator can edit administrator access.');
+    }
+    return role;
+  }
+  async workspaceAccess(user: AuthenticatedUser) {
+    this.allow(user, 'staff', rolesFor('staff.update'));
+    const defaults = await this.db.workspaceMenuDefault.findUnique({ where: { id: 1 } });
+    return { menuItems: defaults?.menuItems ?? null, labels: defaults?.labels ?? {}, shortcuts: defaults?.shortcuts ?? [] };
+  }
+  updateWorkspaceAccess(menuItems: string[] | null, user: AuthenticatedUser, labels?: Record<string, string>, shortcuts?: {target:string;label:string}[]) {
+    this.allow(user, 'staff', rolesFor('staff.update'));
+    if (menuItems !== null && !menuItems.includes('staff')) {
+      throw new BadRequestException('Keep Employees available to manage access.');
+    }
+    const names = Object.entries(labels ?? {});
+    if (names.some(([key, name]) => !STAFF_MENU_KEYS.includes(key) || typeof name !== 'string' || !name.trim() || name.trim().length > 60)) {
+      throw new BadRequestException('Use a name of 1 to 60 characters for each workspace menu.');
+    }
+    return this.transaction(user, 'WORKSPACE_ACCESS_UPDATED', async tx => {
+      if (menuItems === null && labels === undefined && shortcuts === undefined) {
+        await tx.workspaceMenuDefault.deleteMany({ where: { id: 1 } });
+      } else {
+        const settings = {
+          menuItems: menuItems ?? [...STAFF_MENU_KEYS],
+          ...(labels === undefined ? {} : {labels: Object.fromEntries(names.map(([key, name]) => [key, name.trim()]))}),
+          ...(shortcuts === undefined ? {} : {shortcuts: shortcuts.map(({target,label}) => ({target,label}))}),
+        };
+        await tx.workspaceMenuDefault.upsert({ where: { id: 1 }, create: { id: 1, ...settings }, update: settings });
+      }
+      return { id: 'menus', menuItems };
+    });
+  }
+  async roleAccess(requested: string, user: AuthenticatedUser) {
+    const role = this.editableAccessRole(requested, user);
+    const defaults = await this.db.roleMenuDefault.findUnique({ where: { role } });
+    return { menuItems: defaults?.menuItems ?? null };
+  }
+  updateRoleAccess(requested: string, menuItems: string[] | null, user: AuthenticatedUser) {
+    const role = this.editableAccessRole(requested, user);
+    this.employeeMenu(menuItems, [role]);
+    return this.transaction(user, 'ROLE_ACCESS_UPDATED', async tx => {
+      if (menuItems === null) {
+        await tx.roleMenuDefault.deleteMany({ where: { role } });
+      } else {
+        await tx.roleMenuDefault.upsert({ where: { role }, create: { role, menuItems }, update: { menuItems } });
+      }
+      return { id: role, menuItems };
+    });
+  }
+  updateEmployeeMenu(id: string, menuItems: string[] | null, user: AuthenticatedUser) {
+    this.allow(user,'staff',rolesFor('staff.update'));
+    if (id === user.sub) throw new BadRequestException('You cannot change your own menu here.');
+    return this.transaction(user,'STAFF_MENU_UPDATED',async tx => {
+      const target = await this.manageableEmployee(tx,id,user);
+      if (target.role === 'PATIENT') throw new BadRequestException('Patient portal accounts use the patient menu.');
+      return tx.user.update({
+        where: {id},
+        data: {menuItems: this.employeeMenu(menuItems, assignedRoles(target))},
+        select: {id:true,menuItems:true},
+      });
+    });
+  }
+  private employeeProfileData(data: Pick<UpdateEmployeeDto, 'employeeIdNumber' | 'employeeContact'>) {
+    return {
+      ...(data.employeeIdNumber === undefined ? {} : { employeeIdNumber: data.employeeIdNumber?.trim() || null }),
+      ...(data.employeeContact === undefined ? {} : { employeeContact: data.employeeContact?.trim() || null }),
+    };
+  }
+
   updateEmployee(id: string, data: UpdateEmployeeDto, user: AuthenticatedUser) {
     this.allow(user,'staff',rolesFor('staff.update'));
     if (id === user.sub) throw new BadRequestException('You cannot edit your own account here.');
     if (!data.firstName.trim() || !data.lastName.trim()) throw new BadRequestException('Employee names cannot be blank.');
     return this.transaction(user,'STAFF_UPDATED',async tx=>{
-      await this.manageableEmployee(tx,id,user);
-      return tx.user.update({where:{id},data:{firstName:data.firstName.trim(),lastName:data.lastName.trim(),email:data.email.trim().toLowerCase()},select:{id:true,email:true,firstName:true,lastName:true,role:true,active:true}});
+      const target = await this.manageableEmployee(tx,id,user);
+      const profile = target.role === 'PATIENT' ? {} : this.employeeProfileData(data);
+      return tx.user.update({
+        where: {id},
+        data: {firstName:data.firstName.trim(),lastName:data.lastName.trim(),email:data.email.trim().toLowerCase(),...profile},
+        select: {id:true,email:true,firstName:true,lastName:true,role:true,active:true,...employeeProfile},
+      });
     });
   }
-  async resetEmployeePassword(id: string, password: string, user: AuthenticatedUser) {
+  async resetEmployeePassword(id: string, password: string | undefined, user: AuthenticatedUser) {
     this.allow(user,'staff',rolesFor('staff.update'));
     if (id === user.sub) throw new BadRequestException('You cannot reset your own password here.');
-    if (password.length < 14 || Buffer.byteLength(password) > 72) throw new BadRequestException('Use at least 14 characters and no more than 72 UTF-8 bytes.');
-    const passwordHash=await hash(password,12);
-    return this.transaction(user,'STAFF_PASSWORD_RESET',async tx=>{
+    if (password != null) validateNewPassword(password);
+    const temporary = password == null ? createTemporaryPassword() : null;
+    const passwordHash=await hash(temporary?.password ?? password!,12);
+    const employee = await this.transaction(user,'STAFF_PASSWORD_RESET',async tx=>{
       await this.manageableEmployee(tx,id,user);
-      return tx.user.update({where:{id},data:{passwordHash,sessionVersion:{increment:1}},select:{id:true,email:true,role:true}});
+      return tx.user.update({where:{id},data:{passwordHash,temporaryPasswordExpiresAt:temporary?.temporaryPasswordExpiresAt ?? null,temporaryPasswordFailures:0,sessionVersion:{increment:1}},select:{id:true,email:true,role:true,additionalRoles:true}});
     });
+    return temporary ? {...employee,...temporary} : employee;
   }
   reactivate(id: string, user: AuthenticatedUser) {
     this.allow(user,'staff',rolesFor('staff.update'));
@@ -282,7 +396,8 @@ export class OperationsService {
     const account = await this.db.user.findUnique({where:{id:user.sub},select:{patientId:true}});
     if (!account?.patientId) throw new NotFoundException('No patient record is linked to this account.');
     await this.activePatient(this.db,account.patientId);
-    return this.db.patient.findUniqueOrThrow({where:{id:account.patientId},select:{
+    const [record, nextAppointment] = await Promise.all([
+      this.db.patient.findUniqueOrThrow({where:{id:account.patientId},select:{
       patientNumber:true,firstName:true,lastName:true,allergies:true,medicalAlerts:true,
       appointments:{orderBy:{scheduledAt:'desc'},take:100,select:{id:true,scheduledAt:true,reason:true,status:true}},
       visits:{orderBy:{createdAt:'desc'},take:100,select:{id:true,visitNumber:true,status:true,reason:true,arrivedAt:true,
@@ -290,7 +405,14 @@ export class OperationsService {
         prescriptions:{select:{id:true,instructions:true,quantity:true,dispensedAt:true,stockItem:{select:{name:true}}}},
         invoices:{select:{id:true,description:true,amountCents:true,payments:{where:{reversal:null},select:{amountCents:true,method:true,reference:true}}}},
       }},
-    }});
+      }}),
+      this.db.appointment.findFirst({
+        where:{patientId:account.patientId,status:'BOOKED',scheduledAt:{gte:new Date()}},
+        orderBy:{scheduledAt:'asc'},
+        select:{scheduledAt:true},
+      }),
+    ]);
+    return {...record, nextAppointment:nextAppointment?.scheduledAt ?? null};
   }
   async patientFlow(user: AuthenticatedUser, input: ReportFilters) {
     this.allow(user,'reports');
@@ -301,6 +423,48 @@ export class OperationsService {
     if (visits.length>5000) throw new BadRequestException('More than 5,000 visits match. Choose a shorter period.');
     return {filters,visits};
   }
+  async dashboard(user: AuthenticatedUser) {
+    const roles = assignedRoles(user);
+    if (!hasAnyRole(roles, [...ADMINS, ...STAFF_ROLES])) throw new ForbiddenException('This dashboard is for clinic staff.');
+    const now = new Date();
+    const date = new Intl.DateTimeFormat('sv-SE', { timeZone:'Africa/Nairobi', year:'numeric', month:'2-digit', day:'2-digit' }).format(now);
+    const today = parseReportFilters({from:date,to:date}).dateRange;
+    const modules = modulesFor(roles);
+    const metrics: {key:string; menu:string; read:()=>Promise<number>}[] = [];
+    const add = (key:string, menu:string, read:()=>Promise<number>) => metrics.push({key,menu,read});
+
+    if (canPerform(roles, 'visits.read')) add('visitsToday','desk',()=>this.db.visit.count({where:{arrivedAt:today}}));
+    if (canPerform(roles, 'care.read')) {
+      for (const department of careDepartmentsFor(roles)) {
+        add(department,department.toLowerCase(),()=>this.db.careEntry.count({where:{department,createdAt:today}}));
+      }
+    }
+    if (canPerform(roles, 'labs.read')) add('pendingLabs','labs',()=>this.db.labOrder.count({where:{status:'REQUESTED'}}));
+    if (modules.includes('prescriptions') && canPerform(roles, 'prescriptions.read')) {
+      add('pendingPrescriptions','prescriptions',()=>this.db.prescription.count({
+        where:{dispensedAt:null,visit:{status:{notIn:['COMPLETED','DISCHARGED','CANCELLED']}}},
+      }));
+    }
+    if (canPerform(roles, 'stock.read')) add('stockAlerts','stock',()=>this.db.stockItem.count({
+      where:{OR:[{quantity:{lte:this.db.stockItem.fields.reorderLevel}},{expiresAt:{lte:new Date(now.getTime()+30*86_400_000)}}]},
+    }));
+    if (canPerform(roles, 'movements.read')) add('stockMovements','movements',()=>this.db.stockMovement.count({where:{createdAt:today}}));
+    if (modules.includes('inpatient')) add('currentAdmissions','inpatient',()=>this.db.admission.count({where:{dischargedAt:null}}));
+    const appointmentMenu = canPerform(roles, 'appointments.read') ? 'appointments' : 'reports';
+    if (canPerform(roles, 'appointments.read') || canPerform(roles, 'reports.read')) {
+      add('appointmentsToday',appointmentMenu,()=>this.db.appointment.count({where:{status:'BOOKED',scheduledAt:today}}));
+    }
+    if (canPerform(roles, 'invoices.read')) add('collectionsToday','invoices',async()=>(
+      await this.db.payment.aggregate({where:{createdAt:today,reversal:null},_sum:{amountCents:true}})
+    )._sum.amountCents ?? 0);
+    if (canPerform(roles, 'expenses.read')) add('expensesToday','expenses',async()=>(
+      await this.db.expense.aggregate({where:{incurredAt:today},_sum:{amountCents:true}})
+    )._sum.amountCents ?? 0);
+    if (canPerform(roles, 'staff.read')) add('activeStaff','staff',()=>this.db.user.count({where:{active:true,role:{not:'PATIENT'}}}));
+
+    return {generatedAt:now.toISOString(), metrics:await Promise.all(metrics.map(async ({key,menu,read})=>({key,menu,value:await read()})))};
+  }
+
   async reports(user: AuthenticatedUser, input: ReportFilters = {}) {
     this.allow(user,'reports');
     const { dateRange, status, department, method, filters } = parseReportFilters(input);

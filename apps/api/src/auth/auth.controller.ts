@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Res, Req } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Res, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { CurrentUser } from './current-user.decorator';
@@ -7,7 +7,8 @@ import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { Public } from './public.decorator';
 import { ServiceAuthorized } from './service-authorized.decorator';
-import { ChangePasswordDto } from './dto/change-password.dto';
+import { AllowTemporaryPassword } from './temporary-password';
+import { ChangePasswordDto, ProfilePhotoDto } from './dto/change-password.dto';
 import { RequestRecoveryDto, ResetRecoveryDto } from './dto/password-recovery.dto';
 
 const COOKIE_NAME = 'cms_session';
@@ -61,13 +62,20 @@ export class AuthController {
     return { success: true };
   }
 
+  @AllowTemporaryPassword()
   @Post('password')
   async changePassword(@Body() body: ChangePasswordDto, @CurrentUser() user: AuthenticatedUser, @Res({passthrough:true}) response: Response) {
-    await this.auth.changePassword(user.sub,body.currentPassword,body.password);
+    await this.auth.changePassword(user.sub,body.currentPassword,body.password,body.profilePhoto);
     response.clearCookie(COOKIE_NAME,{path:COOKIE_OPTIONS.path,sameSite:COOKIE_OPTIONS.sameSite,secure:COOKIE_OPTIONS.secure});
     return {success:true};
   }
 
+  @Patch('profile')
+  updateProfile(@Body() body: ProfilePhotoDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.auth.updateProfile(user.sub, body.profilePhoto);
+  }
+
+  @AllowTemporaryPassword()
   @Get('me')
   me(@CurrentUser() user: AuthenticatedUser) {
     return this.auth.getActiveUser(user.sub);

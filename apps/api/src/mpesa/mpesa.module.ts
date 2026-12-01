@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Injectable, Module, Param, 
 import { IsDefined, IsInt, IsObject, IsString, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { CreatePatientDto } from '../patients/dto/create-patient.dto';
+import { duplicatePatientIdNumber, normalizePatientIdNumber } from '../patients/patient-id-number';
 import { randomBytes, createHash } from 'node:crypto';
 import { MpesaAttempt, Prisma, UserRole } from '@prisma/client';
 import { rolesFor } from '@cms/access';
@@ -35,9 +36,26 @@ export class MpesaService {
     return {key:MPESA_CONSUMER_KEY,secret:MPESA_CONSUMER_SECRET,shortcode:MPESA_SHORTCODE,passkey:MPESA_PASSKEY,callback:callback.toString().replace(/\/$/,'')};
   }
   private async token(c:ReturnType<MpesaService['config']>) {
-    const res=await fetch(`${endpoint}/oauth/v1/generate?grant_type=client_credentials`,{headers:{Authorization:`Basic ${Buffer.from(`${c.key}:${c.secret}`).toString('base64')}`},signal:AbortSignal.timeout(15000)});
-    const body=await res.json() as {access_token?:string};
-    if(!res.ok || !body.access_token) throw new Error('Unable to authenticate with M-Pesa.');
+    let response: Response;
+    try {
+      response = await fetch(`${endpoint}/oauth/v1/generate?grant_type=client_credentials`, {
+        headers: {Authorization:`Basic ${Buffer.from(`${c.key}:${c.secret}`).toString('base64')}`},
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new ServiceUnavailableException('The clinic API could not reach M-Pesa sandbox. Check the API server’s internet access and try again.');
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new ServiceUnavailableException('M-Pesa sandbox refused authentication. Ask an administrator to check the Daraja sandbox consumer key and secret.');
+    }
+    if (!response.ok) {
+      throw new ServiceUnavailableException(`M-Pesa sandbox could not issue a token (HTTP ${response.status}). Try again later.`);
+    }
+    const body = await response.json().catch(()=>null) as {access_token?:unknown} | null;
+    if (typeof body?.access_token !== 'string' || !body.access_token.trim()) {
+      throw new ServiceUnavailableException('M-Pesa sandbox returned an invalid authentication response. Try again later.');
+    }
     return body.access_token;
   }
   async start(data:StartDto,user:AuthenticatedUser) {
@@ -46,17 +64,31 @@ export class MpesaService {
     const token=randomBytes(32).toString('hex');
     if (!data.patient || !data.patient.firstName.trim() || !data.patient.lastName.trim()) throw new BadRequestException('Patient names cannot be blank.');
     if (data.patient.dateOfBirth && new Date(data.patient.dateOfBirth) > new Date()) throw new BadRequestException('Date of birth cannot be in the future.');
+    const idNumber = normalizePatientIdNumber(data.patient.idNumber);
+    if (idNumber && await this.db.patient.findUnique({where:{idNumber},select:{id:true}})) throw duplicatePatientIdNumber();
+    const access=await this.token(c).catch((error:unknown)=>{
+      const message = error instanceof ServiceUnavailableException ? error.message : 'The clinic API could not authenticate with M-Pesa sandbox.';
+      throw new ServiceUnavailableException(`No STK Push was sent. ${message}`);
+    });
     const attempt=await this.db.mpesaAttempt.create({data:{createdById:user.sub,phone,amount:data.amount,tokenHash:digest(token),pendingPatient:JSON.parse(JSON.stringify(data.patient))}});
     try {
-      const access=await this.token(c);const time=timestamp();
+      const time=timestamp();
       const res=await fetch(`${endpoint}/mpesa/stkpush/v1/processrequest`,{method:'POST',headers:{Authorization:`Bearer ${access}`,'Content-Type':'application/json'},body:JSON.stringify({BusinessShortCode:c.shortcode,Password:Buffer.from(`${c.shortcode}${c.passkey}${time}`).toString('base64'),Timestamp:time,TransactionType:'CustomerPayBillOnline',Amount:data.amount,PartyA:phone,PartyB:c.shortcode,PhoneNumber:phone,CallBackURL:`${c.callback}/${token}`,AccountReference:'CONSULTATION',TransactionDesc:'Consultation fee'}),signal:AbortSignal.timeout(20000)});
-      const body=await res.json() as {ResponseCode?:string;CheckoutRequestID?:string};
-      if(!res.ok || body.ResponseCode!=='0' || !body.CheckoutRequestID) throw new Error('M-Pesa did not accept the request.');
+      const body=await res.json() as {ResponseCode?:string|number;CheckoutRequestID?:string;errorCode?:string};
+      const code = body.errorCode ?? body.ResponseCode;
+      if (!body.CheckoutRequestID && code !== undefined && String(code) !== '0' && res.status < 500 && res.status !== 408) {
+        const reference = /^[\d.]{1,30}$/.test(String(code)) ? ` (code ${code})` : '';
+        const message = `M-Pesa sandbox rejected the STK Push${reference}.`;
+        await this.db.mpesaAttempt.update({where:{id:attempt.id},data:{status:'FAILED',message}});
+        return {id:attempt.id,status:'FAILED',message};
+      }
+      if(!res.ok || String(body.ResponseCode)!=='0' || !body.CheckoutRequestID) throw new Error('M-Pesa did not confirm the request.');
       await this.db.mpesaAttempt.update({where:{id:attempt.id},data:{status:'PENDING',checkoutId:body.CheckoutRequestID}});
       return {id:attempt.id,status:'PENDING'};
     } catch {
-      await this.db.mpesaAttempt.update({where:{id:attempt.id},data:{status:'UNKNOWN',message:'Prompt status could not be determined. Do not retry until reconciled.'}});
-      return {id:attempt.id,status:'UNKNOWN'};
+      const message='Prompt status could not be determined. Do not retry until reconciled.';
+      await this.db.mpesaAttempt.update({where:{id:attempt.id},data:{status:'UNKNOWN',message}});
+      return {id:attempt.id,status:'UNKNOWN',message};
     }
   }
   async status(id:string) {
@@ -137,7 +169,7 @@ export class MpesaService {
       if (!invoiceId) {
         if (!attempt.pendingPatient) throw new Error('Pending patient details are missing.');
         const data=attempt.pendingPatient as unknown as CreatePatientDto;
-        const patient=await tx.patient.create({data:{...data,firstName:data.firstName.trim(),lastName:data.lastName.trim(),email:data.email?.trim().toLowerCase(),dateOfBirth:data.dateOfBirth ? new Date(data.dateOfBirth) : undefined}});
+        const patient=await tx.patient.create({data:{...data,idNumber:normalizePatientIdNumber(data.idNumber),firstName:data.firstName.trim(),lastName:data.lastName.trim(),email:data.email?.trim().toLowerCase(),dateOfBirth:data.dateOfBirth ? new Date(data.dateOfBirth) : undefined}});
         const visit=await tx.visit.create({data:{patientId:patient.id,type:'OUTPATIENT',reason:'Consultation',createdById:attempt.createdById,workflowEvents:{create:{toStatus:'REGISTERED',note:'Consultation visit registered',changedById:attempt.createdById}}}});
         const invoice=await tx.invoice.create({data:{visitId:visit.id,description:'Consultation fee',amountCents:attempt.amount*100,createdBy:attempt.createdById}});
         invoiceId=invoice.id;

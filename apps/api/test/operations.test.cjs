@@ -13,6 +13,19 @@ test('role checks reject unrelated modules and writes',()=>{
  assert.throws(()=>s.lab({visitId:'v',testName:'CBC'},user('LAB_TECHNICIAN')),{status:403});
  assert.throws(()=>s.stock({},user('CLINICIAN_1')),{status:403});
 });
+test('dashboard returns only the staff member’s authorized work counters', async () => {
+ const db={
+  visit:{count:async ({where})=>{assert.equal(where.arrivedAt.lt - where.arrivedAt.gte,86_400_000);return 8;}},
+  labOrder:{count:async ({where})=>{assert.equal(where.status,'REQUESTED');return 3;}},
+  careEntry:{count:async ({where})=>{assert.equal(where.department,'CATERING');return 5;}},
+ };
+ const svc=new OperationsService(db);
+ assert.deepEqual((await svc.dashboard(user('RECEPTIONIST'))).metrics,[{key:'visitsToday',menu:'desk',value:8}]);
+ assert.deepEqual((await svc.dashboard({...user('LAB_TECHNICIAN'),additionalRoles:['CATERING_STAFF']})).metrics,[
+  {key:'visitsToday',menu:'desk',value:8},{key:'CATERING',menu:'catering',value:5},{key:'pendingLabs',menu:'labs',value:3},
+ ]);
+ await assert.rejects(svc.dashboard(user('PATIENT')),{status:403});
+});
 test('overpayment is rejected before writing a payment',async()=>{
  const {service:s,audits}=service({invoice:{findUnique:async()=>({amountCents:10000,payments:[{amountCents:6000}]})}});
  await assert.rejects(s.payment('i',{amountCents:4001},user()),{status:400});assert.equal(audits.length,0);
@@ -57,17 +70,17 @@ test('concurrent visit update is rejected without history writes',async()=>{
  await assert.rejects(s.updateStatus('v',{status:'IN_PROGRESS'},'actor','SUPER_ADMIN'),{status:409});
 });
 test('patient portal resolves ownership from the signed-in account',async()=>{
- let accountQuery,patientQuery;
- const s=new OperationsService({user:{findUnique:async q=>{accountQuery=q;return {patientId:'own-patient'};}},patient:{findUnique:async()=>({archivedAt:null}),findUniqueOrThrow:async q=>{patientQuery=q;return {patientNumber:'P-own'};}}});
+ let accountQuery,patientQuery,appointmentQuery;
+ const s=new OperationsService({user:{findUnique:async q=>{accountQuery=q;return {patientId:'own-patient'};}},patient:{findUnique:async()=>({archivedAt:null}),findUniqueOrThrow:async q=>{patientQuery=q;return {patientNumber:'P-own'};}},appointment:{findFirst:async q=>{appointmentQuery=q;return null;}}});
  const result=await s.portal({sub:'signed-in-user',role:'PATIENT'});
- assert.equal(accountQuery.where.id,'signed-in-user');assert.equal(patientQuery.where.id,'own-patient');assert.equal(result.patientNumber,'P-own');
+ assert.equal(accountQuery.where.id,'signed-in-user');assert.equal(patientQuery.where.id,'own-patient');assert.equal(appointmentQuery.where.patientId,'own-patient');assert.equal(result.patientNumber,'P-own');
  await assert.rejects(s.portal(user('RECEPTIONIST')),{status:403});
  assert.throws(()=>s.allow(user('PATIENT'),'staff'),{status:403});
  assert.throws(()=>s.allow(user('PATIENT'),'invoices'),{status:403});
 });
 test('patient account provisioning requires an explicit valid patient link',async()=>{
  const {plainToInstance}=require('class-transformer');const {validate}=require('class-validator');const {StaffDto}=require('../dist/operations/operations.dto');
- const fields={firstName:'Patient',lastName:'User',email:'patient@example.test',password:'long-password-for-test',role:'PATIENT'};
+ const fields={firstName:'Patient',lastName:'User',email:'patient@example.test',password:'Long-password-for-test',role:'PATIENT'};
  assert.ok((await validate(plainToInstance(StaffDto,fields))).some(e=>e.property==='patientId'));
  assert.equal((await validate(plainToInstance(StaffDto,{...fields,patientId:'10dc41c6-0cd8-4a15-b2ac-17386c820518'}))).length,0);
 });
@@ -128,6 +141,89 @@ test('staff role changes are audited and cannot elevate peers or change own role
  await assert.rejects(s.updateRole('staff','CLINIC_ADMIN',user('CLINIC_ADMIN')),{status:403});
 });
 
+test('assigned staff roles combine permissions and can be removed',async()=>{
+ const {canPerform,modulesFor}=require('@cms/access');
+ const {assignedRoles}=require('../dist/auth/auth.types');
+ const {service:s}=service({user:{findUnique:async()=>({id:'staff',role:'RECEPTIONIST'}),update:async({data})=>data}});
+ const changed=await s.updateRole('staff',['RECEPTIONIST','PHARMACIST'],user());
+ const roles=assignedRoles(changed);
+ assert.equal(canPerform(roles,'patients.create'),true);
+ assert.equal(canPerform(roles,'prescriptions.dispense'),true);
+ assert.equal(canPerform(roles,'staff.update'),false);
+ assert.ok(modulesFor(roles).includes('stock'));
+ assert.throws(()=>s.allow({...user('RECEPTIONIST'),additionalRoles:['PHARMACIST']},'staff'),{status:403});
+ assert.doesNotThrow(()=>s.allow({...user('RECEPTIONIST'),additionalRoles:['PHARMACIST']},'stock'));
+ assert.deepEqual((await s.updateRole('staff','RECEPTIONIST',user())).additionalRoles,[]);
+ await assert.rejects(s.updateRole('staff',['PHARMACIST','CLINIC_ADMIN'],user('CLINIC_ADMIN')),{status:403});
+ assert.throws(()=>s.updateRole('staff',['PHARMACIST','PATIENT'],user()),{status:400});
+});
+
+test('employee menu preferences can hide authorized pages but cannot grant new access',async()=>{
+ const {staffMenusFor}=require('@cms/access');
+ const {Prisma}=require('@prisma/client');
+ const {service:s,audits}=service({user:{findUnique:async()=>({id:'staff',role:'RECEPTIONIST',additionalRoles:['PHARMACIST']}),update:async({data})=>data}});
+ const actor=user();
+ assert.deepEqual(staffMenusFor(['RECEPTIONIST','PHARMACIST'],['stock','staff']),['stock']);
+ assert.deepEqual((await s.updateEmployeeMenu('staff',['stock'],actor)).menuItems,['stock']);
+ assert.equal(audits[0].action,'STAFF_MENU_UPDATED');
+ assert.deepEqual((await s.updateEmployeeMenu('staff',[],actor)).menuItems,[]);
+ assert.equal((await s.updateEmployeeMenu('staff',null,actor)).menuItems,Prisma.DbNull);
+ await assert.rejects(s.updateEmployeeMenu('staff',['staff'],actor),{status:400});
+ assert.throws(()=>s.updateEmployeeMenu('staff',['stock'],user('PHARMACIST')),{status:403});
+});
+
+test('administrators can save and reset role menu defaults within the role permissions', async () => {
+ const {service:s,audits}=service({
+  roleMenuDefault:{
+   upsert:async ({create})=>create,
+   deleteMany:async ()=>({count:1}),
+  },
+ });
+ assert.throws(()=>s.updateRoleAccess('PHARMACIST',['stock'],user('PHARMACIST')),{status:403});
+ assert.throws(()=>s.updateRoleAccess('CLINIC_ADMIN',['desk'],user('CLINIC_ADMIN')),{status:403});
+ assert.throws(()=>s.updateRoleAccess('PHARMACIST',['staff'],user('CLINIC_ADMIN')),{status:400});
+ assert.deepEqual(await s.updateRoleAccess('PHARMACIST',['stock'],user('CLINIC_ADMIN')),{id:'PHARMACIST',menuItems:['stock']});
+ assert.deepEqual(await s.updateRoleAccess('PHARMACIST',null,user('CLINIC_ADMIN')),{id:'PHARMACIST',menuItems:null});
+ assert.deepEqual(audits.map(entry=>entry.action),['ROLE_ACCESS_UPDATED','ROLE_ACCESS_UPDATED']);
+});
+
+test('workspace menu settings require administrative access and protect the Employees menu', async () => {
+ let saved;
+ const {service:s,audits}=service({
+  workspaceMenuDefault:{upsert:async ({create})=>{saved=create;}},
+ });
+ assert.throws(()=>s.updateWorkspaceAccess(['staff'],user('PHARMACIST')),{status:403});
+ assert.throws(()=>s.updateWorkspaceAccess(['desk'],user('CLINIC_ADMIN')),{status:400});
+ assert.deepEqual(await s.updateWorkspaceAccess(['desk','staff'],user('CLINIC_ADMIN')),{id:'menus',menuItems:['desk','staff']});
+ assert.equal(audits[0].action,'WORKSPACE_ACCESS_UPDATED');
+ assert.throws(()=>s.updateWorkspaceAccess(null,user(),{desk:' '},[]),{status:400});
+ await s.updateWorkspaceAccess(null,user(),{desk:' Patient intake '},[{target:'desk',label:'Front desk'}]);
+ assert.deepEqual(saved.labels,{desk:'Patient intake'});
+ assert.deepEqual(saved.shortcuts,[{target:'desk',label:'Front desk'}]);
+ assert.ok(saved.menuItems.includes('staff'));
+});
+
+test('workspace menus restrict role defaults and personal menus', async () => {
+ const {AuthService}=require('../dist/auth/auth.service');
+ const employee={role:'PHARMACIST',additionalRoles:['RECEPTIONIST'],menuItems:null};
+ const auth=new AuthService({
+  user:{findFirst:async ()=>employee},
+  workspaceMenuDefault:{findUnique:async ()=>({
+   menuItems:['stock','staff','desk'],
+   shortcuts:[{target:'stock',label:'Inventory'},{target:'staff',label:'Team'},{target:'Clinical Services',label:'Clinical'},{target:'Administration',label:'Admin'}],
+  })},
+  roleMenuDefault:{findMany:async ()=>[{role:'PHARMACIST',menuItems:['stock']}]},
+ },{});
+ const profile=await auth.getActiveUser('employee');
+ const inherited=profile.menuItems;
+ assert.ok(inherited.includes('stock'));
+ assert.ok(inherited.includes('desk'));
+ assert.ok(!inherited.includes('prescriptions'));
+ assert.deepEqual(profile.menuShortcuts,[{target:'stock',label:'Inventory'},{target:'Clinical Services',label:'Clinical'}]);
+ employee.menuItems=['stock','prescriptions'];
+ assert.deepEqual((await auth.getActiveUser('employee')).menuItems,['stock']);
+});
+
 test('report date filters include the full Nairobi day and reject invalid ranges',()=>{
  const {parseReportFilters}=require('../dist/reports/report-filters');
  const {dateRange}=parseReportFilters({from:'2026-11-16',to:'2026-11-16'});
@@ -160,7 +256,7 @@ test('reports apply scoped filters and retain all-date outstanding balances',asy
 test('employee creation hashes passwords, returns no secret, and records the administrator',async()=>{
  const {compare}=require('bcryptjs');let saved;
  const {service:s,audits}=service({user:{create:async({data})=>{saved=data;return {id:'new-employee',email:data.email,role:data.role};}}});
- const password='test-employee-password-3927';
+ const password='Test-employee-password-3927';
  const result=await s.staff({firstName:'Test',lastName:'Employee',email:'EMPLOYEE@example.test',password,role:'RECEPTIONIST'},user());
  assert.equal(result.email,'employee@example.test');assert.equal(result.role,'RECEPTIONIST');
  assert.notEqual(saved.passwordHash,password);assert.equal(await compare(password,saved.passwordHash),true);
@@ -180,7 +276,7 @@ test('employee details can be updated without changing roles or passwords',async
 test('password reset changes only the password and revokes previous sessions',async()=>{
  const {compare}=require('bcryptjs');let data;
  const {service:s,audits}=service({user:{findUnique:async()=>({role:'RECEPTIONIST'}),update:async args=>{data=args.data;return {id:'employee',email:'jane@example.test',role:'RECEPTIONIST'};}}});
- const password='new-employee-password-4971';const result=await s.resetEmployeePassword('employee',password,user());
+ const password='Abcdef';const result=await s.resetEmployeePassword('employee',password,user());
  assert.equal(await compare(password,data.passwordHash),true);assert.equal(data.sessionVersion.increment,1);assert.equal(result.passwordHash,undefined);assert.equal(result.password,undefined);assert.equal(audits[0].action,'STAFF_PASSWORD_RESET');
  await assert.rejects(s.resetEmployeePassword('employee','short',user()),{status:400});
 });
@@ -201,7 +297,7 @@ test('employee accounts with clinic history are deactivated without deleting his
 test('staff editing, resets, deletion and reactivation protect administrator accounts',async()=>{
  const {service:s}=service({user:{findUnique:async()=>({role:'SUPER_ADMIN'})}});
  await assert.rejects(s.updateEmployee('boss',{firstName:'A',lastName:'B',email:'a@example.test'},user()),{status:403});
- await assert.rejects(s.resetEmployeePassword('boss','long-enough-password',user()),{status:403});
+ await assert.rejects(s.resetEmployeePassword('boss','Long-enough-password',user()),{status:403});
  await assert.rejects(s.deleteEmployee('boss',user()),{status:403});
  await assert.rejects(s.reactivate('boss',user()),{status:403});
  assert.throws(()=>s.deleteEmployee('actor',user()),{status:400});

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, UserRole, VisitStatus } from '@prisma/client';
-import { visitTransitionsFor, rolesFor } from '@cms/access';
+import { Prisma, VisitStatus } from '@prisma/client';
+import { visitTransitionsFor, canPerform, type RoleSet } from '@cms/access';
 import { ListQuery, pagination } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateVisitDto } from './dto/create-visit.dto';
@@ -23,7 +23,7 @@ const ALLOWED_TRANSITIONS: Record<VisitStatus, VisitStatus[]> = {
 export class VisitsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(statusValue?: string, role?: UserRole, query: ListQuery = {}) {
+  async list(statusValue?: string, role?: RoleSet, query: ListQuery = {}) {
     const {skip,take,search} = pagination(query);
     let status: VisitStatus | undefined;
     if (statusValue) {
@@ -50,9 +50,9 @@ export class VisitsService {
       skip, take,
       select: {
         id:true, visitNumber:true, type:true, status:true, arrivedAt:true,
-        reason:!!role && rolesFor('patients.read').includes(role),
+        reason:!!role && canPerform(role, 'patients.read'),
         patient: {
-          select: { id: true, patientNumber: true, firstName: true, lastName: true, phone:!!role && rolesFor('patients.read').includes(role) },
+          select: { id: true, patientNumber: true, firstName: true, lastName: true, phone:!!role && canPerform(role, 'patients.read') },
         },
       },
     });
@@ -136,7 +136,7 @@ export class VisitsService {
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
   }
 
-  async updateStatus(id: string, data: UpdateVisitStatusDto, userId: string, role: UserRole) {
+  async updateStatus(id: string, data: UpdateVisitStatusDto, userId: string, role: RoleSet) {
     return this.prisma.$transaction(async (transaction) => {
       const visit = await transaction.visit.findUnique({ where: { id } });
       if (!visit) throw new NotFoundException('Visit was not found.');

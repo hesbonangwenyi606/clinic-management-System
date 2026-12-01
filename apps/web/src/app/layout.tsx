@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './employees.css';
+import './staff-activity.css';
+import './password-setup.css';
 import ThemeToggle from '../components/theme-toggle';
 
 export const metadata: Metadata = {

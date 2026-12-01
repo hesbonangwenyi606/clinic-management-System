@@ -61,13 +61,33 @@ const actions = {
 function rolesFor(action) {
   return Object.prototype.hasOwnProperty.call(actions, action) ? [...ADMIN_ROLES, ...actions[action]] : [];
 }
-function canPerform(role, action) { return rolesFor(action).includes(role); }
-function modulesFor(role) { return ADMIN_ROLES.includes(role) ? [...MODULES] : [...(Object.prototype.hasOwnProperty.call(roleModules, role) ? roleModules[role] : [])]; }
+function hasAnyRole(role, allowed) {
+  return Array.isArray(role) ? role.some(value => allowed.includes(value)) : allowed.includes(role);
+}
+function canPerform(role, action) { return hasAnyRole(role, rolesFor(action)); }
+function modulesFor(role) {
+  if (Array.isArray(role)) return [...new Set(role.flatMap(modulesFor))];
+  return ADMIN_ROLES.includes(role) ? [...MODULES] : [...(Object.prototype.hasOwnProperty.call(roleModules, role) ? roleModules[role] : [])]; }
+const STAFF_MENU_KEYS = Object.freeze(['desk', ...MODULES]);
+const WORKSPACE_DESTINATIONS = Object.freeze({
+  'Patient Care': Object.freeze(['desk', 'triage', 'appointments', 'clinical', 'inpatient', 'recovery']),
+  'Clinical Services': Object.freeze(['labs', 'stock', 'prescriptions']),
+  'Finance & Inventory': Object.freeze(['invoices', 'movements']),
+  Administration: Object.freeze(['staff', 'catering', 'expenses', 'reports', 'audit']),
+});
+function staffMenusFor(role, selected) {
+  if (hasAnyRole(role, ['PATIENT'])) return [];
+  const allowed = new Set(['desk', ...modulesFor(role)]);
+  if (canPerform(role, 'reports.read')) allowed.add('reports');
+  if (canPerform(role, 'staff.create')) allowed.add('staff');
+  return STAFF_MENU_KEYS.filter(key => allowed.has(key) && (selected == null || selected.includes(key)));
+}
 function canAccessModule(role, key) { return modulesFor(role).includes(key); }
 function careDepartmentsFor(role) {
   return ['TRIAGE', 'CLINICAL', 'RECOVERY', 'CATERING'].filter(department => canAccessModule(role, department.toLowerCase()));
 }
 function visitTransitionsFor(role, from) {
+  if (Array.isArray(role)) return [...new Set(role.flatMap(value => visitTransitionsFor(value, from)))];
   const transitions = {
     REGISTERED: ['WAITING', 'IN_PROGRESS', 'ADMITTED', 'CANCELLED'],
     WAITING: ['IN_PROGRESS', 'REFERRED', 'ADMITTED', 'CANCELLED'],
@@ -87,6 +107,10 @@ exports.ADMIN_ROLES = Object.freeze(ADMIN_ROLES);
 exports.CLINICIAN_ROLES = Object.freeze(CLINICIAN_ROLES);
 exports.STAFF_ROLES = Object.freeze(STAFF_ROLES);
 exports.rolesFor = rolesFor;
+exports.STAFF_MENU_KEYS = STAFF_MENU_KEYS;
+exports.WORKSPACE_DESTINATIONS = WORKSPACE_DESTINATIONS;
+exports.staffMenusFor = staffMenusFor;
+exports.hasAnyRole = hasAnyRole;
 exports.canPerform = canPerform;
 exports.modulesFor = modulesFor;
 exports.canAccessModule = canAccessModule;

@@ -1,4 +1,4 @@
-﻿# Clinic Management System
+# Clinic Management System
 
 A local full-stack clinic workspace built with Next.js, NestJS, PostgreSQL and Prisma. The original architecture illustration is available in `index.html`.
 
@@ -35,15 +35,21 @@ Role permissions are defined once in `packages/access` and used by both the API 
 
 Clinicians can add clinical notes and request laboratory tests. Pharmacy stock, stock usage history and recovery are view-only for clinicians. Prescribing is available within **Clinical records**, with dispensing reserved for pharmacy staff. Other specialist roles retain their department access.
 
-In **Departments & administration ? Staff administration**, an administrator can create accounts with assigned roles or use **Save role** on an existing staff account. Role changes are audited and enforced by the API on the next request, including for users with existing sessions. Refresh or sign in again to update the visible navigation. Only a super administrator may assign/manage clinic administrators; nobody can change their own role, a super administrator's role, or convert a patient account into staff.
+In **Departments & administration ? Staff administration**, an administrator can create accounts with assigned roles or use **Edit roles** on an existing staff account, select the roles to assign, and click **Save roles**. Role changes are audited and enforced by the API on the next request, including for users with existing sessions. Refresh or sign in again to update the visible navigation. Only a super administrator may assign/manage clinic administrators; nobody can change their own role, a super administrator's role, or convert a patient account into staff.
 
 ## Add employees and assign passwords
 
 Administrators can click **Employees** in the top workspace navigation, or **Departments & administration → Employees & accounts**.
 
-Enter the employee's first name, last name and login email, select their role (including Clinician 1/2/3, receptionist, accountant and specialist roles), then set and confirm a password of at least 14 characters. **Generate password** fills a generated password and its confirmation. Click **Create employee login**, then use **Show** or **Copy login details** in the success card to share the assigned credentials directly with that employee. Credentials remain only in the current page state and disappear when dismissed or when leaving the page. Password hashes stay on the server and existing passwords are never listed.
+Enter the employee's first name, last name and login email, then select their **User Role**. Use **Access** to choose which menus are shown for the selected role. Click **Create employee login** to generate a six-digit temporary password. Use **Show** or **Copy login details** to share the credentials with the employee. The employee chooses a permanent password on first sign-in. Permanent passwords need at least six characters, including an uppercase and a lowercase letter. The credentials disappear when dismissed or when leaving the page.
 
-The employee directory supports name/email search and role/status filters. Use **Edit details** to update names and login email, **Save role** to change department access, **Reset password** to assign new credentials, and **Reactivate** to restore an inactive account. Password resets and deactivation invalidate previous sessions; reactivation does not restore old sessions. **Delete account** requires typing the account email: unused accounts are permanently deleted, while accounts linked to clinic activity are deactivated so their history is preserved. Own accounts and protected administrator accounts cannot be changed through these employee actions. A **Patient portal account** option also lets administrators provision a patient login linked to a recent patient record.
+The employee directory supports name/email search and role/status filters. Use **Edit details** to update names and login email, **Edit roles** to change department access, **Reset password** to assign new credentials, and **Reactivate** to restore an inactive account. Password resets and deactivation invalidate previous sessions; reactivation does not restore old sessions. **Delete account** requires typing the account email: unused accounts are permanently deleted, while accounts linked to clinic activity are deactivated so their history is preserved. Own accounts and protected administrator accounts cannot be changed through these employee actions. A **Patient portal account** option also lets administrators provision a patient login linked to a recent patient record.
+
+Use **Edit access** in the directory header to rename or hide workspace menus and add named shortcuts to destination sections. Changes apply when staff sign in or refresh. Staff see shortcuts to sections that contain a menu they can access. The Employees menu remains available to administrators who can manage access.
+
+## Staff dashboard
+
+Staff land on **Dashboard** after signing in. **Work activity** shows counters for their visible work areas, including queues, daily activity, and stock alerts where applicable. Select a counter to open its work area. The panel refreshes every minute and has a **Refresh** button. Daily counters use Africa/Nairobi time. The patient portal shows a personal activity summary from the patient’s own record.
 
 ## Management reports
 
@@ -60,8 +66,15 @@ The API accepts `GET /operations/reports?from=YYYY-MM-DD&to=YYYY-MM-DD&status=CO
 
 ## Local setup
 
-1. Copy `.env.example` to `.env`. Configure `DATABASE_URL`, a random `JWT_SECRET` of at least 32 bytes, and a unique bootstrap administrator password of at least 14 characters. Never commit `.env`.
-2. Create the database/user specified by `DATABASE_URL`. To start just the provided PostgreSQL container, set a strong URL-safe `POSTGRES_PASSWORD` in `.env`, match that password in `DATABASE_URL`, and run `docker compose up -d db`.
+1. Copy `.env.example` to `.env`. Configure `DATABASE_URL`, a random `JWT_SECRET` of at least 32 bytes, and a unique bootstrap administrator password with at least six characters, including an uppercase and a lowercase letter. Never commit `.env`.
+2. Create the database and user specified by `DATABASE_URL`. If you use Docker Desktop on Windows, open it and wait for the Docker engine to start. For the provided PostgreSQL container, set a strong URL-safe `POSTGRES_PASSWORD` in `.env`, use the same password in `DATABASE_URL`, and run:
+
+   ```powershell
+   docker compose up -d db
+   docker compose ps db
+   ```
+
+   Wait for the database container to show as healthy before applying migrations. If Docker reports that it cannot reach the engine, wait for Docker Desktop to finish starting and retry.
 3. Install dependencies and initialize the database:
 
    ```powershell
@@ -77,9 +90,24 @@ The API accepts `GET /operations/reports?from=YYYY-MM-DD&to=YYYY-MM-DD&status=CO
    npm.cmd run dev
    ```
 
-The workspace is at `http://localhost:3000`; the API is at `http://localhost:3001/api/v1`. Sign in using `CMS_BOOTSTRAP_ADMIN_EMAIL` and `CMS_BOOTSTRAP_ADMIN_PASSWORD`. Seeding creates a missing administrator without changing an existing account's password. Use staff administration to create departmental accounts. To provision a patient portal account, choose the PATIENT role and link the patient record. The same sign-in page opens the patient portal for those accounts.
+5. Open the [clinic workspace](http://localhost:3000) and check [API readiness](http://localhost:3001/api/v1/health/ready). The readiness endpoint should return `{"status":"ready"}`. Sign in using `CMS_BOOTSTRAP_ADMIN_EMAIL` and `CMS_BOOTSTRAP_ADMIN_PASSWORD` from `.env`.
+
+Seeding creates a missing administrator without changing an existing account's password. Use staff administration to create departmental accounts. To provision a patient portal account, choose the PATIENT role and link the patient record. The same sign-in page opens the patient portal for those accounts.
 
 Use `npm` in shells where it runs directly; `npm.cmd` also works when Windows PowerShell blocks `npm.ps1`.
+
+### Windows seed workaround
+
+If the seed command fails with `uv_os_get_passwd returned ENOMEM` and you're using Node.js 24, run the same seed script directly from the repository root:
+
+```powershell
+Push-Location apps/api
+try {
+   node .\prisma\seed.ts
+} finally {
+   Pop-Location
+}
+```
 
 ## Containers
 
@@ -142,8 +170,12 @@ The integration test creates its own identified records and removes those record
 
 Create and inspect backups with PostgreSQL client tools: `node scripts/database-backup.cjs backup`, then `node scripts/database-backup.cjs verify <dump-file>`. Restore drills require `DATABASE_URL` to point to a disposable `_test` database and the exact database name as the final confirmation argument: `node scripts/database-backup.cjs restore-test <dump-file> <database_name_test>`.
 
+## M-Pesa sandbox
+
+Consultation STK Push uses Safaricom’s Daraja sandbox. Configure the `MPESA_*` settings in `.env` and run the API in an environment that can make outbound HTTPS requests to `sandbox.safaricom.co.ke`. Use the consumer key and secret from the same Daraja sandbox app, and configure a public HTTPS callback base ending in `/api/v1/mpesa/callback`. Restart the API after editing `.env`. If the API cannot reach the sandbox or obtain an OAuth token, it stops before sending any STK Push.
+
 ## Integration and release limits
 
-M-Pesa and bank payments are **manual receipt records**, not provider-confirmed transactions. Daraja/bank connections and SMS/email delivery require provider credentials and are not implemented. Patient accounts must be provisioned by a clinic administrator; public signup is disabled. Automatic bank reconciliation, clinician scheduling/capacity allocation and external clinical terminology integration are not implemented. Care entries do not implement prescribing decision support or diagnostic interpretation. Database backups, production monitoring, privacy/compliance review and clinical acceptance testing must be configured for an actual deployment. This implementation has not been approved for live medical use.
+Billing supports manual M-Pesa and bank receipt records. The consultation STK Push integration uses Daraja sandbox only. Patient accounts must be provisioned by a clinic administrator; public signup is disabled. Automatic bank reconciliation, clinician scheduling/capacity allocation and external clinical terminology integration are not implemented. Care entries do not implement prescribing decision support or diagnostic interpretation. Database backups, production monitoring, privacy/compliance review and clinical acceptance testing must be configured for an actual deployment. This implementation has not been approved for live medical use.
 
 Patient records: admins and receptionists can use **View record ? Edit patient** to update patient details. Only the boss and administrators see **Delete patient** or can call the delete API. Deletion requires confirming the patient number. Patients with visits, appointments, or a portal login are archived from the active directory, preserving their history and disabling portal access; unlinked patients are permanently deleted. Archived patients cannot be edited or open new visits/appointments. All changes are audit logged.

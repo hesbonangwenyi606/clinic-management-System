@@ -32,7 +32,7 @@ async function main() {
       users.push({ ...user, token: jwt.sign({ sub: user.id }, { expiresIn: '5m' }) });
     }
     const [admin, clinicAdmin, reception, ...clinicians] = users;
-    const employeePassword=randomUUID();
+    const employeePassword='Aa'+randomUUID();
     const employee=await request(admin,'POST','/operations/staff',201,{firstName:'Employee',lastName:'Verification',email:`employee-check-${randomUUID()}@example.test`,password:employeePassword,role:'RECEPTIONIST'});
     users.push(employee);
     assert.equal(employee.password,undefined);assert.equal(employee.passwordHash,undefined);
@@ -49,7 +49,7 @@ async function main() {
     await request(admin,'PATCH','/operations/staff/'+employee.id,200,{firstName:'Updated',lastName:'Employee',email:newEmail});employee.email=newEmail;
     await request(employee,'PATCH','/operations/staff/'+employee.id,403,{firstName:'Forbidden',lastName:'Change',email:newEmail});
     await request(admin,'PATCH','/operations/staff/'+employee.id,409,{firstName:'Updated',lastName:'Employee',email:admin.email});
-    const newPassword=randomUUID();
+    const newPassword='Aa'+randomUUID();
     await request(admin,'POST','/operations/staff/'+employee.id+'/password',201,{password:newPassword});
     await request(employee,'GET','/auth/me',401);
     async function employeeLogin(password,expected) {

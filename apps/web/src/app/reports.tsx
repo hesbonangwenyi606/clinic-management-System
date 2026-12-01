@@ -52,7 +52,7 @@ function exportReport(report: Report) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function Reports({ active = true }: { active?: boolean }) {
+export default function Reports({ active = true, showTitle = true }: { active?: boolean; showTitle?: boolean }) {
   const [draft, setDraft] = useState<Filters>({ ...empty });
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState('');
@@ -84,7 +84,7 @@ export default function Reports({ active = true }: { active?: boolean }) {
     ['Outstanding · all dates & methods', money(report.outstandingCents)], ['Pending tests requested in period', report.labPending], ['Booked appointments in period', report.appointments],
   ] : [];
   return <section className="reports-view motion-page" aria-label="Clinic reports">
-    <div className="panel-heading"><div><p className="eyebrow">MANAGEMENT OVERVIEW</p><h2>Reports & analytics</h2></div><button className="quiet-button" disabled={!report || loading || !!error} onClick={() => report && exportReport(report)}>Download CSV</button></div>
+    <div className="panel-heading"><div>{showTitle && <h2>Reports</h2>}</div><button className="quiet-button" disabled={!report || loading || !!error} onClick={() => report && exportReport(report)}>Download CSV</button></div>
     <PatientFlowReport active={active} />
     <form onSubmit={apply} className="panel report-filters">
       <div className="report-presets"><span>Quick period</span><button type="button" className="quiet-button" onClick={()=>preset('today')} disabled={loading}>Today</button><button type="button" className="quiet-button" onClick={()=>preset('month')} disabled={loading}>This month</button><button type="button" className="quiet-button" onClick={()=>preset('all')} disabled={loading}>All dates / reset</button></div>

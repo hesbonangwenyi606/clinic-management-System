@@ -33,7 +33,7 @@ test('all clinically completed visits reject new care and dispensing',async()=>{
 test('archived patients cannot receive or reactivate portal accounts',async()=>{
   let writes=0;
   const {ops}=workflows({patient:{findUnique:async()=>({archivedAt:new Date()})},user:{findUnique:async()=>({role:'PATIENT',patientId:'p'}),create:async()=>writes++,update:async()=>writes++}});
-  await assert.rejects(ops.staff({role:'PATIENT',patientId:'p',password:'long-patient-password',email:'p@example.test',firstName:'P',lastName:'Test'},actor()),{status:400});
+  await assert.rejects(ops.staff({role:'PATIENT',patientId:'p',password:'Long-patient-password',email:'p@example.test',firstName:'P',lastName:'Test'},actor()),{status:400});
   await assert.rejects(ops.reactivate('patient-account',actor()),{status:400});
   assert.equal(writes,0);
 });
@@ -92,11 +92,41 @@ test('logout revokes tokens and expired tokens do not prevent clearing the sessi
   await expired.signOut('expired');await expired.signOut();
 });
 
-test('password changes and recovery reject passwords shorter than 14 characters',async()=>{
+test('password changes and recovery reject short passwords and passwords missing uppercase or lowercase letters',async()=>{
   const {AuthService}=require('../dist/auth/auth.service');
   const auth=new AuthService({},{});
-  await assert.rejects(auth.changePassword('u','current','short-pass'),{status:400});
-  await assert.rejects(auth.resetRecovery('user@example.test','123456','short-pass'),{status:400});
+  for (const password of ['Abcde', 'abcdef', 'ABCDEF']) {
+    await assert.rejects(auth.changePassword('u','current',password),{status:400});
+    await assert.rejects(auth.resetRecovery('user@example.test','123456',password),{status:400});
+  }
+  const {validateNewPassword}=require('../dist/auth/password-policy');
+  assert.doesNotThrow(()=>validateNewPassword('Abcdef'));
+});
+
+test('temporary passwords expire after 48 hours and only allow password setup', async () => {
+  const {createTemporaryPassword, ALLOW_TEMPORARY_PASSWORD}=require('../dist/auth/temporary-password');
+  const {JwtAuthGuard}=require('../dist/auth/jwt-auth.guard');
+  const before=Date.now();
+  const {password,temporaryPasswordExpiresAt}=createTemporaryPassword();
+  assert.match(password,/^\d{6}$/);
+  assert.ok(temporaryPasswordExpiresAt.getTime() >= before + 48*60*60*1000);
+  assert.ok(temporaryPasswordExpiresAt.getTime() <= Date.now() + 48*60*60*1000);
+
+  const request={cookies:{cms_session:'temporary'}};
+  const context={getHandler:()=>null,getClass:()=>null,switchToHttp:()=>({getRequest:()=>request})};
+  const user={id:'employee',role:'RECEPTIONIST',sessionVersion:0,temporaryPasswordExpiresAt,temporaryPasswordFailures:0};
+  let setup=false;
+  const guard=new JwtAuthGuard({verifyAsync:async()=>({sub:user.id,sessionVersion:0})},
+    {getAllAndOverride:key=>key===ALLOW_TEMPORARY_PASSWORD && setup},
+    {user:{findFirst:async()=>user}});
+  await assert.rejects(guard.canActivate(context),{status:403});
+  setup=true;
+  assert.equal(await guard.canActivate(context),true);
+  user.temporaryPasswordExpiresAt=new Date(0);
+  await assert.rejects(guard.canActivate(context),{status:401});
+  user.temporaryPasswordExpiresAt=temporaryPasswordExpiresAt;
+  user.temporaryPasswordFailures=5;
+  await assert.rejects(guard.canActivate(context),{status:401});
 });
 
 test('routes without an explicit authorization policy deny access',()=>{

@@ -1,16 +1,18 @@
 'use client';
 
-import { PatientAllergyInput, PatientDigitsInput, PatientNameInput, readPatientAllergies } from './patient-inputs';
+import StaffActivity from './staff-activity';
+import WorkareaIcon from '../components/workarea-icon';
+import { PatientActionInput, PatientDigitsInput, PatientNameInput, patientActionLabels, type PatientAction } from './patient-inputs';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 
-import { canPerform, modulesFor, visitTransitionsFor } from '@cms/access';
+import { canPerform, modulesFor, staffMenusFor, visitTransitionsFor } from '@cms/access';
 import { LoadingState } from '../components/motion';
 import PatientChart from './patient-record';
-import Account from './account';
+import Account, { PasswordChangeForm } from './account';
 import RecordPicker from '../components/record-picker';
 import PatientFlowReport from './patient-flow-report';
 
@@ -20,52 +22,15 @@ const Operations = dynamic(() => import('./operations'), { loading: () => <Loadi
 const Reports = dynamic(() => import('./reports'), { loading: () => <LoadingState label="Loading reports…" /> });
 const Employees = dynamic(() => import('./employees'), { loading: () => <LoadingState label="Loading employees…" /> });
 const Portal = dynamic(() => import('./portal'), { loading: () => <LoadingState label="Loading your clinic record…" /> });
-const departmentLabels: Record<string,string> = { inpatient:'Inpatient care', triage:'Triage', clinical:'Clinical records', labs:'Laboratory', stock:'Pharmacy stock', movements:'Stock usage history', prescriptions:'Prescriptions', invoices:'Billing & payments', recovery:'Recovery', catering:'Catering', appointments:'Appointments', expenses:'Expenses', staff:'Employees & accounts', reports:'Reports', audit:'Audit log' };
+import { departmentLabels, menuDestination, menuDestinations, sidebarGroups } from './staff-menu-labels';
 const paymentStatuses = new Map([
   ['PENDING', { label: 'Pending', description: 'Awaiting payment confirmation' }],
-  ['AWAITING_RECEIPT', { label: 'Paid', description: 'Payment confirmed by M-Pesa. Receipt pending.' }],
-  ['CONFIRMED', { label: 'Paid', description: 'Payment successful' }],
+  ['AWAITING_RECEIPT', { label: 'Paid', description: 'Successfully paid' }],
+  ['CONFIRMED', { label: 'Paid', description: 'Successfully paid' }],
   ['CANCELLED', { label: 'Cancelled', description: 'Payment cancelled. No payment was recorded.' }],
   ['FAILED', { label: 'Failed', description: 'Payment not completed' }],
   ['UNKNOWN', { label: 'Unknown', description: 'Payment status unavailable. Check the payment before resending.' }],
 ]);
-
-const sidebarGroups = [
-  {title: 'Patient Care', items: [['desk', 'Patient Desk', 'patient'], ['triage', 'Triage', 'triage'], ['appointments', 'Appointments', 'appointments'], ['clinical', 'Clinical Records', 'clinical'], ['inpatient', 'Inpatient Care', 'inpatient']]},
-  {title: 'Clinical Services', items: [['labs', 'Laboratory', 'labs'], ['stock', 'Pharmacy', 'medicine'], ['prescriptions', 'Prescriptions', 'prescriptions']]},
-  {title: 'Finance & Inventory', items: [['invoices', 'Billing & Payments', 'card'], ['recovery', 'Recovery', 'invoices'], ['inventory', 'Stock Management', 'stock']]},
-  {title: 'Administration', items: [['staff', 'Employees', 'patient'], ['catering', 'Catering', 'catering'], ['expenses', 'Expenses', 'wallet'], ['reports', 'Reports', 'reports'], ['audit', 'Audit Log', 'audit']]},
-] as const;
-
-const workareaIconPaths: Record<string, string> = {
-  mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
-  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
-  signin: 'M14 3h6v18h-6M3 12h12m-5-5 5 5-5 5',
-  dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  medicine: 'M8 20a5 5 0 0 1-4-8l8-8a5 5 0 0 1 7 7l-8 8a5 5 0 0 1-3 1Zm0-11 7 7',
-  catering: 'M4 3v5a3 3 0 0 0 6 0V3M7 3v18M18 3c-2 0-3 2-3 5v4h4V3m0 9v9',
-  reports: 'M4 20V12m5 8V5m6 15V9m5 11V3',
-  audit: 'M12 2l8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6Zm-4 10 3 3 5-6',
-  message: "M20 15H9l-5 4V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2Z",
-  card: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm-2 5h20m-6 5h2",
-  wallet: "M21 8H5a2 2 0 0 1 0-4h13v4m3 0v12H5a2 2 0 0 1-2-2V6m18 6h-6a2 2 0 0 0 0 4h6",
-  call: "M7 3 4 4c-1 1-1 4 0 6a21 21 0 0 0 10 10c2 1 5 1 6 0l1-3-5-3-2 2a14 14 0 0 1-6-6l2-2-3-5Z",
-  mobile: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm3 17h2",
-  waiting:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2',
-  triage:'M12 21s-8-4.5-8-10a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 11c0 5.5-8 10-8 10ZM8 12h2l1-2 2 4 1-2h2',
-  clinical:'M8 3h8l2 2v16H6V3h2Zm1 5h6M9 12h6M9 16h4',
-  labs:'M9 3h6M10 3v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8',
-  stock:'M4 7h16v13H4zM3 4h18v3H3zM9 11h6M12 8v6',
-  movements:'M4 7h13l-3-3m3 3-3 3M20 17H7l3-3m-3 3 3 3',
-  prescriptions:'M7 3h10v18H7zM10 7h4m-2-2v4m-2 4h4m-4 3h4',
-  inpatient:'M3 19V8m18 11v-6a3 3 0 0 0-3-3H9v7m-6 0h18M6 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
-  appointments:'M4 5h16v16H4zM8 3v4m8-4v4M4 9h16m-10 5h4m-2-2v4',
-  invoices:'M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6m-6 4h3',
-  patient:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 20a7 7 0 0 1 14 0',
-};
-function WorkareaIcon({area}:{area:string}) {
-  return <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={workareaIconPaths[area] ?? 'M12 4v16M4 12h16'}/></svg>;
-}
 
 function ApplewoodLogo({className}: {className: string}) {
   return <>
@@ -100,9 +65,18 @@ type User = {
   firstName: string;
   lastName: string;
   role: string;
+  additionalRoles?: string[];
+  menuItems?: string[] | null;
+  menuLabels?: Record<string, string>;
+  menuShortcuts?: {target: string; label: string}[];
+  mustChangePassword?: boolean;
+  profilePhoto?: string | null;
 };
 
-type DashboardReport = { appointments: number; labPending: number; outstandingCents: number; stockAlerts: { id: string }[]; departments: { department: string; _count: number }[] };
+function accessRoles(user: User) {
+  return [user.role, ...(user.additionalRoles ?? [])];
+}
+
 
 type Patient = {
   id: string;
@@ -124,13 +98,19 @@ type Visit = {
 };
 
 export default function Home() {
-  const roleRef = useRef('');
+  const roleRef = useRef<string | string[]>('');
   const refreshRequest = useRef(0);
   const [tab, setTab] = useState('dashboard');
   const [deskTarget, setDeskTarget] = useState('');
   const [reportsOpened, setReportsOpened] = useState(false);
   const [menuOpen, setMenuOpen] = useState(true);
   const [department, setDepartment] = useState('inpatient');
+  const [departmentTitle, setDepartmentTitle] = useState(departmentLabels.inpatient);
+  function openDepartment(key: string, title = departmentLabels[key] ?? key) {
+    setDepartment(key);
+    setDepartmentTitle(title);
+    setTab('departments');
+  }
   const [user, setUser] = useState<User | null>(null);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -151,47 +131,54 @@ export default function Home() {
   const [page,setPage] = useState(1);
   const [patientPage,setPatientPage] = useState(1);
   const [patientTotal,setPatientTotal] = useState(0);
+  const [patientSummary,setPatientSummary] = useState<{total:number;actions:Record<PatientAction,number>} | null>(null);
   const [summary,setSummary] = useState({active:0,waiting:0});
-  const [dashboardReports, setDashboardReports] = useState<{today: DashboardReport; all: DashboardReport} | null>(null);
-  const [dashboardReportError, setDashboardReportError] = useState(false);
   const [stockMenuOpen, setStockMenuOpen] = useState(false);
   const [openSidebarGroups, setOpenSidebarGroups] = useState<string[]>([]);
-  const [consultation, setConsultation] = useState<{patient:Record<string, unknown>;patientName:string;phone:string;amount:number;attemptId?:string;status?:string;message?:string} | null>(null);
+  const [consultation, setConsultation] = useState<{patient:Record<string, unknown>;patientName:string;phone:string;amount:number;attemptId?:string;status?:string;message?:string;dismissed?:boolean;retryAfter?:number} | null>(null);
+  const autoRetried = useRef(false);
+  const sendingConsultation = useRef(false);
 
   useEffect(() => {
     if (tab !== 'desk' || !deskTarget) return;
-    document.getElementById(deskTarget)?.scrollIntoView({behavior:'smooth',block:'start'});
+    const target = document.getElementById(deskTarget);
+    target?.scrollIntoView({behavior:'smooth',block:'start'});
+    if (target instanceof HTMLInputElement) target.focus({preventScroll:true});
     setDeskTarget('');
   }, [tab, deskTarget]);
 
   const refresh = useCallback(async (search = '') => {
     const request = ++refreshRequest.current;
-    const [patientResult, visitResult, totals] = await Promise.all([
+    const [patientResult, visitResult, totals, patientCounts] = await Promise.all([
       canPerform(roleRef.current,'patients.read') ? api<{ items: Patient[]; total: number }>(`/patients?search=${encodeURIComponent(search)}&pageSize=50&page=${patientPage}`) : Promise.resolve({items:[],total:0}),
       canPerform(roleRef.current,'visits.read') ? api<Visit[]>(`/visits?search=${encodeURIComponent(search)}&pageSize=50&page=${page}`) : Promise.resolve([]),
       canPerform(roleRef.current,'visits.read') ? api<{active:number;waiting:number}>('/visits/summary') : Promise.resolve({active:0,waiting:0}),
+      canPerform(roleRef.current,'patients.read') ? api<NonNullable<typeof patientSummary>>('/patients/summary') : Promise.resolve(null),
     ]);
     if (request !== refreshRequest.current) return;
     setPatients(patientResult.items);
     setVisits(visitResult);
     setPatientTotal(patientResult.total);
+    setPatientSummary(patientCounts);
     setSummary(totals);
   }, [page,patientPage]);
 
   const pendingAttemptId = consultation?.status === 'PENDING' || consultation?.status === 'AWAITING_RECEIPT' ? consultation.attemptId : undefined;
   const registrationForm = useRef<HTMLFormElement>(null);
   const paymentConfirmed = consultation?.status === 'CONFIRMED';
+  const paymentPaid = paymentConfirmed || consultation?.status === 'AWAITING_RECEIPT';
+  const showPaymentSuccess = paymentPaid && !consultation?.dismissed;
   const closeConsultation = useCallback(() => {
-    if (paymentConfirmed) setNotice('Payment successful. The consultation fee has been recorded.');
-    setConsultation(null);
-  }, [paymentConfirmed]);
+    if (paymentPaid) setNotice('Successfully paid.');
+    setConsultation(current => current?.status === 'AWAITING_RECEIPT' ? {...current,dismissed:true} : null);
+  }, [paymentPaid]);
 
   useEffect(() => {
-    if (!paymentConfirmed) return;
+    if (!showPaymentSuccess) return;
     registrationForm.current?.reset();
     const timer = setTimeout(closeConsultation, 5000);
     return () => clearTimeout(timer);
-  }, [paymentConfirmed, closeConsultation]);
+  }, [showPaymentSuccess, closeConsultation]);
 
   useEffect(() => {
     if (!pendingAttemptId) return;
@@ -201,7 +188,11 @@ export default function Home() {
       try {
         const result = await api<{status:string;message?:string}>(`/mpesa/consultation/${pendingAttemptId}`);
         if (!active) return;
-        setConsultation(current => current?.attemptId === pendingAttemptId && ['PENDING', 'AWAITING_RECEIPT'].includes(current.status ?? '') ? {...current,...result} : current);
+        setConsultation(current => {
+          if (current?.attemptId !== pendingAttemptId || !['PENDING', 'AWAITING_RECEIPT'].includes(current.status ?? '')) return current;
+          if (current.dismissed && result.status === 'CONFIRMED') return null;
+          return {...current,...result};
+        });
         if (result.status === 'CONFIRMED') {
           await refresh(query);
           return;
@@ -228,31 +219,19 @@ export default function Home() {
   },[]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.mustChangePassword) return;
     const timeout = window.setTimeout(()=>void refresh(query).catch(e=>setError(e.message)),query ? 300 : 0);
     return () => window.clearTimeout(timeout);
   },[query,refresh,user]);
 
-  useEffect(() => {
-    setDashboardReports(null);
-    setDashboardReportError(false);
-    if (!user || tab !== 'dashboard' || !canPerform(user.role, 'reports.read')) return;
-    let active = true;
-    const parts = new Intl.DateTimeFormat('en-GB', {timeZone:'Africa/Nairobi', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
-    const date = `${parts.find(p=>p.type==='year')?.value}-${parts.find(p=>p.type==='month')?.value}-${parts.find(p=>p.type==='day')?.value}`;
-    Promise.all([api<DashboardReport>(`/operations/reports?from=${date}&to=${date}`), api<DashboardReport>('/operations/reports')])
-      .then(([today, all])=>{if(active) setDashboardReports({today, all});})
-      .catch(()=>{if(active) setDashboardReportError(true);});
-    return ()=>{active=false;};
-  }, [user, tab]);
 
   useEffect(() => {
     if (!user) return;
     const timeout = window.setTimeout(() => {
       if (user.role === 'PATIENT') { void import('./portal'); return; }
-      if (modulesFor(user.role).length) void import('./operations');
-      if (canPerform(user.role, 'reports.read')) void import('./reports');
-      if (canPerform(user.role, 'staff.create')) void import('./employees');
+      if (modulesFor(accessRoles(user)).length) void import('./operations');
+      if (canPerform(accessRoles(user), 'reports.read')) void import('./reports');
+      if (canPerform(accessRoles(user), 'staff.create')) void import('./employees');
     }, 1000);
     return () => window.clearTimeout(timeout);
   }, [user]);
@@ -260,7 +239,7 @@ export default function Home() {
   useEffect(() => {
     api<User>('/auth/me')
       .then((activeUser) => {
-        roleRef.current = activeUser.role;
+        roleRef.current = accessRoles(activeUser);
         setUser(activeUser);
       })
       .catch((reason: unknown) => {
@@ -285,7 +264,7 @@ export default function Home() {
           password: form.get('password'),
         }),
       });
-      roleRef.current = result.user.role;
+      roleRef.current = accessRoles(result.user);
       const rememberedEmail = form.has('rememberEmail') ? String(form.get('email')).trim() : '';
       try {
         if (rememberedEmail) localStorage.setItem('cms:sign-in-email', rememberedEmail);
@@ -335,26 +314,49 @@ export default function Home() {
     }
   }
 
-  async function sendConsultation() {
-    if (!consultation || !canSendConsultation) return;
+  const paymentCanRetry = consultation?.status === 'CANCELLED' || consultation?.status === 'FAILED';
+  const canSendConsultation = !!consultation && !busy && (!consultation.status || paymentCanRetry)
+    && Number.isInteger(consultation.amount) && consultation.amount >= 1 && consultation.amount <= 150000
+    && /^(0|254)[17][0-9]{8}$/.test(consultation.phone);
+
+  const sendConsultation = useCallback(async () => {
+    if (!consultation || !canSendConsultation || sendingConsultation.current) return;
     const { patient, phone, amount } = consultation;
+    sendingConsultation.current = true;
+    const retryAfter = Date.now() + 60_000;
     setBusy(true);
     setError('');
     try {
-      const attempt = await api<{id: string; status: string}>('/mpesa/consultation', {
+      const attempt = await api<{id: string; status: string; message?: string}>('/mpesa/consultation', {
         method: 'POST',
         body: JSON.stringify({ patient: { ...patient, phone }, phone, amount }),
       });
-      setConsultation({ ...consultation, attemptId: attempt.id, status: attempt.status, message: undefined });
+      setConsultation(current => current === consultation
+        ? {...current, attemptId: attempt.id, status: attempt.status, message: attempt.message, retryAfter: attempt.status === 'PENDING' ? retryAfter : undefined}
+        : current);
     } catch (error) {
-      if (!(error instanceof ApiError && [400, 401, 403, 503].includes(error.status))) {
-        setConsultation({ ...consultation, attemptId: undefined, status: 'UNKNOWN', message: 'The request status is uncertain. Check billing before trying again.' });
+      if (!(error instanceof ApiError && [400, 401, 403, 409, 503].includes(error.status))) {
+        setConsultation(current => current === consultation
+          ? {...current, attemptId: undefined, status: 'UNKNOWN', message: 'The request status is uncertain. Check billing before trying again.'}
+          : current);
       }
       setError(error instanceof Error ? error.message : 'Unable to start the M-Pesa request.');
     } finally {
+      sendingConsultation.current = false;
       setBusy(false);
     }
-  }
+  }, [consultation, canSendConsultation]);
+
+  useEffect(() => {
+    const retryAfter = consultation?.retryAfter;
+    if (tab !== 'desk' || !user || !canSendConsultation || consultation?.status !== 'FAILED' || !retryAfter || autoRetried.current) return;
+    const timer = setTimeout(() => {
+      if (sendingConsultation.current || autoRetried.current) return;
+      autoRetried.current = true;
+      void sendConsultation();
+    }, Math.max(0, retryAfter - Date.now()));
+    return () => clearTimeout(timer);
+  }, [tab, user, consultation, canSendConsultation, sendConsultation]);
 
   function openConsultation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -366,11 +368,13 @@ export default function Home() {
       lastName: form.get('lastName'),
       gender: form.get('gender'),
       age: form.get('age') ? Number(form.get('age')) : undefined,
-      allergies: readPatientAllergies(form) ?? undefined,
+      patientAction: form.get('patientAction'),
       medicalAlerts: form.get('medicalAlerts') || undefined,
       emergencyContact: form.get('emergencyContact') || undefined,
       nextOfKin: form.get('nextOfKin') || undefined,
+      idNumber: String(form.get('idNumber') ?? '').trim() || undefined,
     };
+    autoRetried.current = false;
     setConsultation({ patient, patientName: `${patient.firstName} ${patient.lastName}`.trim(), phone: '', amount: 0 });
   }
 
@@ -430,7 +434,7 @@ export default function Home() {
           <p className="eyebrow">CLINIC MANAGEMENT SYSTEM</p>
           <h1>Welcome back</h1>
           <p className="subtle">Sign in with your clinic account to continue.</p>
-          {forgotPassword ? <div className="password-recovery"><h2>{recoverySent ? 'Enter your code' : 'Reset your password'}</h2><p>{recoverySent ? 'If an active account matches this email, a code has been sent. It expires in 10 minutes. Your new password must contain at least 14 characters.' : 'Enter your account email and we’ll send you a verification code.'}</p><form className="form-stack" onSubmit={async event=>{event.preventDefault();setBusy(true);setError('');setRecoveryMessage('');const form=new FormData(event.currentTarget);try{if(!recoverySent){const email=String(form.get('email')??'').trim();await api('/auth/password-recovery',{method:'POST',body:JSON.stringify({email})});setRecoveryEmail(email);setRecoverySent(true);}else{const password=String(form.get('password')??'');if(password!==form.get('confirmation')){setError('Passwords do not match.');return;}await api('/auth/password-recovery/reset',{method:'POST',body:JSON.stringify({email:recoveryEmail,code:form.get('code'),password})});setRecoverySent(false);setForgotPassword(false);setNotice('Password reset. Please sign in with your new password.');}}catch(e){setError(e instanceof Error?e.message:'Unable to reset your password.');}finally{setBusy(false);}}}>{!recoverySent ? <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254}/></label> : <><label>Verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label><label>New password<input name="password" type="password" autoComplete="new-password" minLength={14} maxLength={72} required /></label><label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" minLength={14} maxLength={72} required /></label></>}{error && <p className="alert error" role="alert">{error}</p>}{recoveryMessage && <p className="alert success" role="status">{recoveryMessage}</p>}<button disabled={busy}>{busy ? 'Please wait…' : recoverySent ? 'Set new password' : 'Send code'}</button></form>{recoverySent && <button type="button" className="quiet-button" disabled={busy} onClick={()=>{setRecoverySent(false);setError('');}}>Use a different email or resend</button>}<button type="button" className="quiet-button" onClick={()=>{setForgotPassword(false);setRecoverySent(false);setError('');}}>Back to sign in</button></div> : <>
+          {forgotPassword ? <div className="password-recovery"><h2>{recoverySent ? 'Enter your code' : 'Reset your password'}</h2><p>{recoverySent ? 'If an active account matches this email, a code has been sent. It expires in 10 minutes. Your new password must contain at least six characters, including an uppercase and a lowercase letter.' : 'Enter your account email and we’ll send you a verification code.'}</p><form className="form-stack" onSubmit={async event=>{event.preventDefault();setBusy(true);setError('');setRecoveryMessage('');const form=new FormData(event.currentTarget);try{if(!recoverySent){const email=String(form.get('email')??'').trim();await api('/auth/password-recovery',{method:'POST',body:JSON.stringify({email})});setRecoveryEmail(email);setRecoverySent(true);}else{const password=String(form.get('password')??'');if(password!==form.get('confirmation')){setError('Passwords do not match.');return;}await api('/auth/password-recovery/reset',{method:'POST',body:JSON.stringify({email:recoveryEmail,code:form.get('code'),password})});setRecoverySent(false);setForgotPassword(false);setNotice('Password reset. Please sign in with your new password.');}}catch(e){setError(e instanceof Error?e.message:'Unable to reset your password.');}finally{setBusy(false);}}}>{!recoverySent ? <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254}/></label> : <><label>Verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label><label>New password<input name="password" type="password" autoComplete="new-password" minLength={6} pattern="(?=.*[A-Z])(?=.*[a-z]).{6,}" maxLength={72} required /></label><label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" minLength={6} pattern="(?=.*[A-Z])(?=.*[a-z]).{6,}" maxLength={72} required /></label></>}{error && <p className="alert error" role="alert">{error}</p>}{recoveryMessage && <p className="alert success" role="status">{recoveryMessage}</p>}<button disabled={busy}>{busy ? 'Please wait…' : recoverySent ? 'Set new password' : 'Send code'}</button></form>{recoverySent && <button type="button" className="quiet-button" disabled={busy} onClick={()=>{setRecoverySent(false);setError('');}}>Use a different email or resend</button>}<button type="button" className="quiet-button" onClick={()=>{setForgotPassword(false);setRecoverySent(false);setError('');}}>Back to sign in</button></div> : <>
           <form onSubmit={signIn} className="form-stack">
             <label><span className="login-field-label"><WorkareaIcon area="mail" />Email address</span><input name="email" type="email" autoComplete="username" defaultValue={savedLoginEmail} required /></label>
             <label><span className="login-field-label"><WorkareaIcon area="lock" />Password</span><span className="login-input password-field"><input name="password" type={showLoginPassword ? 'text' : 'password'} autoComplete="current-password" required /><button type="button" className="password-toggle" aria-label={showLoginPassword ? 'Hide password' : 'Show password'} aria-pressed={showLoginPassword} onClick={() => setShowLoginPassword(value => !value)}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{showLoginPassword && <path d="M4 4l16 16"/>}</svg></button></span></label>
@@ -450,51 +454,78 @@ export default function Home() {
     );
   }
 
-  if (user.role === 'PATIENT') return <Portal onSignOut={signOut} />;
-  const canRegister = canPerform(user.role,'patients.create');
-  const role = user.role;
-  const availableModules = modulesFor(role);
+  function updateProfilePhoto(profilePhoto: string | null) {
+    setUser(current => current ? {...current, profilePhoto} : current);
+  }
+  async function finishPasswordChange() {
+    await signOut();
+    setNotice('Password changed. Sign in with your new password.');
+  }
+
+  if (user.mustChangePassword) return <main className="password-setup">
+    <section className="password-setup-card" aria-labelledby="password-setup-title">
+      <div className="password-setup-emblem" aria-hidden="true">
+        <span><WorkareaIcon area="lock" /></span><WorkareaIcon area="audit" />
+      </div>
+      <h1 id="password-setup-title">Set your password</h1>
+      <p>Choose a new password with at least six characters, including an uppercase and a lowercase letter.</p>
+      <PasswordChangeForm temporary photo={user.profilePhoto} onChanged={finishPasswordChange}/>
+      <button type="button" className="password-setup-signout" onClick={()=>void signOut()}><WorkareaIcon area="signout" />Sign out</button>
+    </section>
+  </main>;
+  if (user.role === 'PATIENT') return <Portal onSignOut={signOut} onPasswordChanged={finishPasswordChange}
+    photo={user.profilePhoto} onPhotoChanged={updateProfilePhoto} />;
+  const role = accessRoles(user);
+  const visibleMenus = staffMenusFor(role, user.menuItems);
+  const availableModules = modulesFor(role).filter(key => visibleMenus.includes(key));
+  const showPatientDesk = visibleMenus.includes('desk');
+  const canRegister = showPatientDesk && canPerform(role,'patients.create');
   const hasDepartments = availableModules.length > 0;
-  const paymentFieldsLocked = busy || consultation?.status === 'AWAITING_RECEIPT' || consultation?.status === 'CONFIRMED' || consultation?.status === 'UNKNOWN';
+  const paymentFieldsLocked = busy || consultation?.status === 'AWAITING_RECEIPT' || consultation?.status === 'CONFIRMED';
   const paymentStatus = consultation?.status
     ? paymentStatuses.get(consultation.status) ?? paymentStatuses.get('UNKNOWN')
     : undefined;
-  const paymentCanRetry = consultation?.status === 'CANCELLED' || consultation?.status === 'FAILED';
-  const canSendConsultation = !!consultation && !busy && (!consultation.status || paymentCanRetry)
-    && Number.isInteger(consultation.amount) && consultation.amount >= 1 && consultation.amount <= 150000
-    && /^(0|254)[17][0-9]{8}$/.test(consultation.phone);
   function sidebarAccess(key: string) {
-    if (key === 'desk') return true;
-    if (key === 'reports') return canPerform(role, 'reports.read');
-    if (key === 'staff') return canPerform(role, 'staff.create');
-    if (key === 'inventory') return availableModules.includes('stock') || availableModules.includes('movements');
-    return availableModules.includes(key);
+    if (key === 'inventory') return visibleMenus.includes('stock') || visibleMenus.includes('movements');
+    return visibleMenus.includes(key);
   }
-  function sidebarDepartmentButton(key: string, label: string, icon: string, highlight = true) {
+  function sidebarDepartmentButton(key: string, label: string, icon: string, highlight = true, shortcutKey?: string) {
     if (!sidebarAccess(key)) return null;
+    const displayLabel = shortcutKey ? label : user?.menuLabels?.[key] ?? label;
     const target = key === 'desk' || key === 'reports' ? key : key === 'staff' ? 'employees' : 'departments';
     const active = highlight && tab === target && (target !== 'departments' || department === key);
-    return <button key={key} type="button" className={active ? 'active' : ''} onClick={() => {
-      if (target === 'departments') setDepartment(key);
+    return <button key={shortcutKey ?? key} type="button" className={active ? 'active' : ''} onClick={() => {
+      if (target === 'departments') {
+        openDepartment(key, displayLabel);
+        return;
+      }
       if (target === 'reports') setReportsOpened(true);
       setTab(target);
-    }}><WorkareaIcon area={icon} />{label}</button>;
+    }}><WorkareaIcon area={icon} />{displayLabel}</button>;
   }
-  const canWorkflow = canPerform(user.role,'visits.status');
+  const canWorkflow = canPerform(accessRoles(user),'visits.status');
   const visibleVisits = visits;
   return (
-    <main className={`workspace${tab === 'desk' || tab === 'dashboard' ? ' workspace-photo' : ''}${tab === 'dashboard' ? ' workspace-dashboard-photo reference-dashboard' : ''}${tab === 'desk' ? ' desk-reference' : ''}${tab !== 'desk' && tab !== 'dashboard' ? ' workarea-reference' : ''}`}>
+    <main className={`workspace${tab === 'desk' || tab === 'dashboard' ? ' workspace-photo' : ''}${tab === 'dashboard' ? ' workspace-dashboard-photo reference-dashboard' : ''}${tab === 'desk' ? ' desk-reference' : ''}${tab !== 'desk' && tab !== 'dashboard' ? ' workarea-reference' : ''}${tab === 'employees' ? ' employees-workspace' : ''}`}>
       <aside className="reference-sidebar">
         <ApplewoodLogo className="sidebar-logo" />
         <nav aria-label="Main navigation" className="grouped-sidebar">
           <button className={tab === 'dashboard' ? 'active' : ''} onClick={() => setTab('dashboard')}><WorkareaIcon area="dashboard" />Dashboard</button>
+          {user.menuShortcuts?.filter(({target}) => menuDestinations.includes(target)).map(({target,label}, index) => {
+            const groupId = 'sidebar-' + target.toLowerCase().replace(/[^a-z]+/g, '-');
+            return <button key={`destination-shortcut-${index}`} type="button" aria-controls={groupId} onClick={()=>{
+              setOpenSidebarGroups(groups => groups.includes(target) ? groups : [...groups,target]);
+              document.getElementById(`${groupId}-heading`)?.focus();
+            }}><WorkareaIcon area="next" />{label}</button>;
+          })}
           {sidebarGroups.map(({ title, items }) => {
             const visible = items.filter(([key]) => sidebarAccess(key));
-            if (!visible.length) return null;
+            const shortcuts = user.menuShortcuts?.filter(({target}) => menuDestination(target) === title && sidebarAccess(target)) ?? [];
+            if (!visible.length && !shortcuts.length) return null;
             const open = openSidebarGroups.includes(title);
             const linksId = 'sidebar-' + title.toLowerCase().replace(/[^a-z]+/g, '-');
             return <div className="sidebar-group" key={title} role="group" aria-label={title}>
-              <button type="button" className="sidebar-heading" aria-expanded={open} aria-controls={linksId}
+              <button type="button" id={`${linksId}-heading`} className="sidebar-heading" aria-expanded={open} aria-controls={linksId}
                 onClick={() => setOpenSidebarGroups(groups => groups.includes(title) ? groups.filter(group => group !== title) : [...groups, title])}>
                 {title}
               </button>
@@ -513,43 +544,57 @@ export default function Home() {
                         </div>
                       </div>
                     </div> : sidebarDepartmentButton(key, label, icon))}
+                  {shortcuts.map(({target,label}, index) => sidebarDepartmentButton(target, label, 'next', false, `shortcut-${index}`))}
                 </div>
               </div>
             </div>;
           })}
         </nav>
+        {tab === 'employees' && <div className="employee-sidebar-account">
+          <span aria-hidden="true">{user.firstName.charAt(0)}</span>
+          <strong>{user.firstName} {user.lastName}</strong>
+        </div>}
       </aside>
       <header className="topbar">
-        {tab !== 'dashboard' && <div className="brand-line"><div className="brand-icon small">+</div><div><strong>Clinic CMS</strong><small>Operations workspace</small></div></div>}
-        <div className="user-area"><span>{user.firstName} {user.lastName}</span><Account onChanged={signOut} onSignOut={signOut}/></div>
+        {tab !== 'dashboard' && tab !== 'desk' && <h1 className="workspace-page-title">{tab === 'employees' && <WorkareaIcon area="patient" />}{tab === 'departments' ? departmentTitle : tab === 'employees' ? 'Employees' : 'Reports'}</h1>}
+        <div className="user-area"><span>{user.firstName} {user.lastName}</span><Account onChanged={finishPasswordChange} onSignOut={signOut} photo={user.profilePhoto} onPhotoChanged={updateProfilePhoto}/></div>
       </header>
 
-      <nav className="module-tabs workspace-navigation" aria-label="Workspace"><button type="button" className={`workspace-menu-icon${menuOpen ? ' selected' : ''}`} aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} aria-controls="workspace-menu" title="Menu" onClick={() => setMenuOpen(!menuOpen)}><span aria-hidden="true"><i></i><i></i><i></i></span></button><button className={tab === 'dashboard' ? 'selected' : ''} onClick={() => {setTab('dashboard');}}>Dashboard</button>{menuOpen && <div id="workspace-menu" className="workspace-menu"><p>WORK AREAS</p><button type="button" className={tab==='desk'?'selected':''} onClick={()=>{setTab('desk');}}>Patient desk</button>{modulesFor(user.role).map(key=><button type="button" key={key} className={tab==='departments' && department===key?'selected':''} onClick={()=>{setDepartment(key);setTab('departments');}}>{departmentLabels[key] ?? key}</button>)}</div>}</nav>
-      {reportsOpened && canPerform(user.role,'reports.read') && <div hidden={tab !== 'reports'}><Reports key={user.id} active={tab === 'reports'} /></div>}
+      <nav className="module-tabs workspace-navigation" aria-label="Workspace"><button type="button" className={`workspace-menu-icon${menuOpen ? ' selected' : ''}`} aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} aria-controls="workspace-menu" title="Menu" onClick={() => setMenuOpen(!menuOpen)}><span aria-hidden="true"><i></i><i></i><i></i></span></button><button className={tab === 'dashboard' ? 'selected' : ''} onClick={() => {setTab('dashboard');}}>Dashboard</button>{menuOpen && <div id="workspace-menu" className="workspace-menu"><p>WORK AREAS</p>{showPatientDesk && <button type="button" className={tab==='desk'?'selected':''} onClick={()=>{setTab('desk');}}>Patient desk</button>}{availableModules.map(key=><button type="button" key={key} className={tab==='departments' && department===key?'selected':''} onClick={()=>{openDepartment(key);}}>{departmentLabels[key] ?? key}</button>)}</div>}</nav>
+      {reportsOpened && sidebarAccess('reports') && <div hidden={tab !== 'reports'}><Reports key={user.id} active={tab === 'reports'} showTitle={false} /></div>}
       <div className="motion-page" key={tab} hidden={tab === 'reports'}>
       {tab === 'dashboard' ? <section className="reference-content">
-        <div className="reference-title"><h1>{user.firstName} {user.lastName}</h1><p>Register patients and manage today’s visits</p></div>
+        <div className="reference-title"><h1>Dashboard</h1></div>
         {error && <p className="alert error" role="alert">{error}</p>}
         <div className="reference-metrics">
-          {canPerform(user.role,'patients.read') && <article><span className="reference-metric-icon">♙</span><div><b>Registered patients</b><strong>{patientTotal}</strong></div></article>}
-          {canPerform(user.role,'visits.read') && <><article><span className="reference-metric-icon">◷</span><div><b>Waiting</b><strong>{summary.waiting}</strong></div></article><article><span className="reference-metric-icon">✚</span><div><b>Active visits</b><strong>{summary.active}</strong></div></article></>}
-          {canPerform(user.role,'reports.read') && <article><span className="reference-metric-icon">▣</span><div><b>Appointments today</b><strong>{dashboardReports ? dashboardReports.today.appointments : '—'}</strong></div></article>}
+          {canPerform(accessRoles(user),'patients.read') && <article><span className="reference-metric-icon">♙</span><div><b>Registered patients</b><strong>{patientSummary?.total ?? '—'}</strong></div></article>}
+          {canPerform(accessRoles(user),'visits.read') && <><article><span className="reference-metric-icon">◷</span><div><b>Waiting</b><strong>{summary.waiting}</strong></div></article><article><span className="reference-metric-icon">✚</span><div><b>Active visits</b><strong>{summary.active}</strong></div></article></>}
         </div>
-        {dashboardReportError && <p className="alert error" role="status">Appointment figures could not be loaded.</p>}
+        {canPerform(accessRoles(user),'patients.read') && <section className="reference-metrics patient-action-metrics" aria-label="Patient Action counts">
+          {(Object.keys(patientActionLabels) as PatientAction[]).map(action =>
+            <article key={action}><div><b>{patientActionLabels[action]}</b><strong>{patientSummary?.actions[action] ?? '—'}</strong></div></article>
+          )}
+        </section>}
+        <StaffActivity key={user.id} visibleMenus={visibleMenus} onOpen={key=>{
+          if (key === 'desk') setTab('desk');
+          else if (key === 'staff') setTab('employees');
+          else if (key === 'reports') {setReportsOpened(true);setTab('reports');}
+          else openDepartment(key, user.menuLabels?.[key] ?? departmentLabels[key]);
+        }} />
         <div className="reference-columns"><div className="reference-main">
-          <div className="reference-toolbar">{canRegister && <><button className="reference-primary" onClick={()=>{setDeskTarget('register-patient');setTab('desk');}}>＋ Register patient</button><button className="reference-secondary" onClick={()=>{setDeskTarget('open-visit');setTab('desk');}}>＋ Open visit</button></>}{canPerform(user.role,'patients.read') && <form onSubmit={e=>{e.preventDefault();setPage(1);setPatientPage(1);setTab('desk');}}><span>⌕</span><input aria-label="Search patients" placeholder="Search patient by name or phone" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit" aria-label="Search">→</button></form>}</div>
-          {canPerform(user.role,'visits.read') && <section className="reference-card reference-queue"><div className="reference-card-heading"><h2>Recent patient visits</h2><button onClick={()=>setTab('desk')}>View all →</button></div><div className="dashboard-table-wrap"><table><thead><tr><th>Patient</th><th>Visit type</th><th>Arrival</th><th>Status</th><th>Action</th></tr></thead><tbody>{visits.slice(0,5).map(visit=><tr key={visit.id}><td><strong>{visit.patient.firstName} {visit.patient.lastName}</strong><small>{visit.patient.patientNumber}</small></td><td>{visit.type.replaceAll('_',' ')}</td><td>{new Intl.DateTimeFormat('en-KE',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Nairobi'}).format(new Date(visit.arrivedAt))}</td><td><span className="dashboard-status">{visit.status.replaceAll('_',' ')}</span></td><td>{canPerform(user.role,'visits.update') ? <VisitEdit visit={visit} role={user.role} onSaved={()=>refresh(query)}/> : <button className="reference-open" onClick={()=>setTab('desk')}>Open</button>}{canPerform(user.role,'visits.delete') && <button type="button" className="visit-delete" disabled={busy} onClick={() => deleteVisit(visit)}>Delete</button>}</td></tr>)}{visits.length===0 && <tr><td colSpan={5} className="dashboard-empty">No visits to display.</td></tr>}</tbody></table></div></section>}
-        </div><aside className="reference-card reference-overview"><h2>Quick overview</h2>{canPerform(user.role,'reports.read') && <div className="reference-overview-stat"><span>▣</span><div><b>Today’s appointments</b><strong>{dashboardReports ? dashboardReports.today.appointments : '—'}</strong></div></div>}<div className="reference-overview-links"><h3>Clinic work areas</h3>{modulesFor(user.role).slice(0,5).map(key=><button key={key} onClick={()=>{setDepartment(key);setTab('departments');}}><span>✚</span><b>{departmentLabels[key] ?? key}</b><i>→</i></button>)}{!hasDepartments && <button onClick={()=>setTab('desk')}><span>♙</span><b>Patient desk</b><i>→</i></button>}</div></aside></div>
-      </section> : tab === 'employees' && canPerform(user.role,'staff.create') ? <Employees role={user.role} userId={user.id} patients={patients} /> : tab === 'departments' && hasDepartments ? <Operations key={department} role={user.role} patients={patients} visits={visits} userId={user.id} initialModule={department} externalMenu /> : <>
+          <div className="reference-toolbar">{canRegister && <><button className="reference-primary" onClick={()=>{setDeskTarget('register-patient');setTab('desk');}}>＋ Register patient</button><button className="reference-secondary" onClick={()=>{setDeskTarget('open-visit');setTab('desk');}}>＋ Open visit</button></>}{showPatientDesk && canPerform(role,'patients.read') && <button type="button" className="reference-secondary" onClick={()=>{setDeskTarget('patient-register-search');setTab('desk');}}>Find a patient</button>}</div>
+          {canPerform(accessRoles(user),'visits.read') && <section className="reference-card reference-queue"><div className="reference-card-heading"><h2>Recent patient visits</h2>{showPatientDesk && <button onClick={()=>setTab('desk')}>View all →</button>}</div><div className="dashboard-table-wrap"><table><thead><tr><th>Patient</th><th>Visit type</th><th>Arrival</th><th>Status</th><th>Action</th></tr></thead><tbody>{visits.slice(0,5).map(visit=><tr key={visit.id}><td><strong>{visit.patient.firstName} {visit.patient.lastName}</strong><small>{visit.patient.patientNumber}</small></td><td>{visit.type.replaceAll('_',' ')}</td><td>{new Intl.DateTimeFormat('en-KE',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Nairobi'}).format(new Date(visit.arrivedAt))}</td><td><span className="dashboard-status">{visit.status.replaceAll('_',' ')}</span></td><td>{canPerform(accessRoles(user),'visits.update') ? <VisitEdit visit={visit} role={role} onSaved={()=>refresh(query)}/> : showPatientDesk && <button className="reference-open" onClick={()=>setTab('desk')}>Open</button>}{canPerform(accessRoles(user),'visits.delete') && <button type="button" className="visit-delete" disabled={busy} onClick={() => deleteVisit(visit)}>Delete</button>}</td></tr>)}{visits.length===0 && <tr><td colSpan={5} className="dashboard-empty">No visits to display.</td></tr>}</tbody></table></div></section>}
+        </div><aside className="reference-card reference-overview"><h2>Quick overview</h2><div className="reference-overview-links"><h3>Clinic work areas</h3>{availableModules.slice(0,5).map(key=><button key={key} onClick={()=>{openDepartment(key);}}><span>✚</span><b>{departmentLabels[key] ?? key}</b><i>→</i></button>)}{!hasDepartments && showPatientDesk && <button onClick={()=>setTab('desk')}><span>♙</span><b>Patient desk</b><i>→</i></button>}</div></aside></div>
+      </section> : tab === 'employees' && sidebarAccess('staff') ? <Employees role={role} userId={user.id} patients={patients} showTitle={false} /> : tab === 'departments' && sidebarAccess(department) ? <Operations key={department} role={role} patients={patients} visits={visits} userId={user.id} initialModule={department} externalMenu /> : <>
       <section className="welcome-row">
-        <div><p className="eyebrow">TODAY AT THE CLINIC</p><h1>Patient desk</h1><p className="subtle">Register patients, open visits, and track active workflow.</p></div>
+        <h1>Patient Desk</h1>
         <div className="today-pill">{new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium' }).format(new Date())}</div>
       </section>
 
       {error && <p className="alert error">{error}</p>}
       {notice && <p className="alert success">{notice}</p>}
 
-      {user.role === 'RECEPTIONIST' && <p className="alert success">Reception access: register and edit patients, open visits, and view patient history. Only administrators can delete patients. Department access is restricted.</p>}
+      {role.length === 1 && user.role === 'RECEPTIONIST' && <p className="alert success">Reception access: register and edit patients, open visits, and view patient history. Only administrators can delete patients. Department access is restricted.</p>}
       <section className="stats">
         <article className="stat-card"><span>Patients shown</span><strong>{patients.length}</strong><small>Search results</small></article>
         <article className="stat-card"><span>Active visits</span><strong>{summary.active}</strong><small>All clinic visits</small></article>
@@ -564,13 +609,14 @@ export default function Home() {
             <label>Last name<PatientNameInput name="lastName" required /></label>
             <label>Gender<select name="gender" defaultValue="NOT_SPECIFIED"><option value="NOT_SPECIFIED">Not specified</option><option value="FEMALE">Female</option><option value="MALE">Male</option><option value="OTHER">Other</option></select></label>
             <label>Age<PatientDigitsInput name="age" /></label>
+            <label>ID Number<input name="idNumber" maxLength={50} /></label>
             <label>Emergency contact<PatientDigitsInput name="emergencyContact" /></label>
             <label>Next of kin<input name="nextOfKin" maxLength={200} /></label>
-            <PatientAllergyInput />
+            <PatientActionInput />
             <label className="full">Medical alerts<input name="medicalAlerts" maxLength={2000} /></label>
             <button type="submit" className="wide-button continue-payment" disabled={busy}>Continue to Payment</button>
           </form>
-          {paymentConfirmed ? createPortal(
+          {showPaymentSuccess ? createPortal(
             <section className="payment-success-screen" role="dialog" aria-modal="true"
               aria-labelledby="payment-success-title" aria-describedby="payment-success-description"
               onKeyDown={event => {
@@ -578,31 +624,39 @@ export default function Home() {
                 if (event.key === 'Tab') event.preventDefault();
               }}>
               <span className="payment-success-icon" aria-hidden="true">&#10003;</span>
-              <h2 id="payment-success-title">Payment successful</h2>
-              <p id="payment-success-description">The consultation fee has been recorded.</p>
+              <h2 id="payment-success-title">Successfully paid</h2>
+              <p id="payment-success-description">{paymentConfirmed ? 'The consultation fee has been recorded.' : 'M-Pesa confirmed the payment. The clinic is waiting for the receipt.'}</p>
               <button type="button" autoFocus onClick={closeConsultation}>Done</button>
             </section>, document.body
-          ) : consultation && <div className="consultation-overlay"><div className="consultation-payment consultation-fee-dialog" role="dialog" aria-modal="true" aria-labelledby="consultation-payment-title"><button type="button" className="consultation-close" aria-label="Close payment panel" onClick={closeConsultation}>×</button>
+          ) : consultation && !consultation.dismissed && <div className="consultation-overlay"><div className="consultation-payment consultation-fee-dialog" role="dialog" aria-modal="true" aria-labelledby="consultation-payment-title"><button type="button" className="consultation-close" aria-label="Close payment panel" onClick={closeConsultation}>×</button>
             <div className="collect-heading"><span className="collect-icon" aria-hidden="true"><WorkareaIcon area="mobile" /><small>M-PESA</small></span><div><h3 id="consultation-payment-title">Consultation Fee</h3><p>M-PESA STK Push · Sandbox</p></div></div>
             {error && <p className="alert error" role="alert">{error}</p>}
             <div className="consultation-summary">
               <div><WorkareaIcon area="patient" /><span>Patient name</span><strong title={consultation.patientName}>{consultation.patientName}</strong></div>
               <div><WorkareaIcon area="message" /><span>Type</span><strong>General consultation</strong></div>
               <div><WorkareaIcon area="card" /><span>Status</span><strong className="collect-status" data-status={consultation.status}>{paymentStatus?.label ?? 'Unpaid'}</strong></div></div>
-            <div className="collect-amount"><WorkareaIcon area="wallet" /><label className="collect-amount-edit"><span>Consultation Fee</span><span className="collect-currency"><b>KES</b><input type="text" inputMode="numeric" aria-label="Consultation amount in KES" placeholder="Amount" pattern="[0-9]+" value={consultation.amount || ""} disabled={paymentFieldsLocked} onChange={event => { const value = event.currentTarget.value; if (/^[0-9]{0,6}$/.test(value)) setConsultation(current => current && {...current, amount: Number(value)}); }} /></span></label><small>Full amount required</small></div>
-            <label className="collect-phone"><span><WorkareaIcon area="call" />M-PESA Phone Number</span><input type="tel" inputMode="numeric" minLength={8} maxLength={30} placeholder="e.g. 0712345678" value={consultation.phone} disabled={paymentFieldsLocked} onChange={event => { const phone = event.currentTarget.value.replace(/[^0-9]/g, ''); setConsultation(current => current && {...current, phone}); }} pattern="[0-9]{8,30}" />{(!consultation.status || paymentCanRetry) && !/^(0|254)[17][0-9]{8}$/.test(consultation.phone) && <small>Enter a Kenyan M-Pesa number such as 0712345678 or 254712345678 to send the prompt.</small>}</label>{!consultation.status && <><p className="collect-info"><span aria-hidden="true">&#10003;</span>Payment will be recorded after M-Pesa confirms it.</p></>}{consultation.status && <><p role="status" className="payment-result" data-status={consultation.status}>{paymentStatus?.description}</p>{consultation.status === 'AWAITING_RECEIPT' ? <p>Do not resend this payment.</p> : consultation.message && <p>{consultation.message}</p>}{consultation.status === 'PENDING' && <p>Edits apply to the next prompt. You can retry once M-Pesa reports that this prompt was cancelled or failed.</p>}</>}
-            {(!consultation.status || consultation.status === 'PENDING' || paymentCanRetry) &&
-              <button type="button" className="wide-button" disabled={!canSendConsultation} onClick={sendConsultation}>
+            <div className="collect-amount"><WorkareaIcon area="wallet" /><label className="collect-amount-edit"><span>Consultation Fee</span><span className="collect-currency"><b>KES</b><input type="text" inputMode="numeric" aria-label="Consultation amount in KES" placeholder="Enter amount" pattern="[0-9]+" value={consultation.amount || ""} disabled={paymentFieldsLocked} onChange={event => { const value = event.currentTarget.value; if (/^[0-9]{0,6}$/.test(value)) setConsultation(current => current && {...current, amount: Number(value)}); }} /></span></label><small>Full amount required</small></div>
+            <label className="collect-phone"><span><WorkareaIcon area="call" />M-PESA Phone Number</span><input type="tel" inputMode="numeric" minLength={8} maxLength={30} placeholder="e.g. 0712345678" value={consultation.phone} disabled={paymentFieldsLocked} onChange={event => { const phone = event.currentTarget.value.replace(/[^0-9]/g, ''); setConsultation(current => current && {...current, phone}); }} pattern="[0-9]{8,30}" />{(!consultation.status || paymentCanRetry) && consultation.phone && !/^(0|254)[17][0-9]{8}$/.test(consultation.phone) && <small>Enter a Kenyan M-Pesa number such as 0712345678 or 254712345678 to send the prompt.</small>}</label>{!consultation.status && <><p className="collect-info"><span aria-hidden="true">&#10003;</span>Payment will be recorded after M-Pesa confirms it.</p></>}{consultation.status && <><p role="status" className="payment-result" data-status={consultation.status}>{paymentStatus?.description}</p>{consultation.status === 'AWAITING_RECEIPT' ? <p>M-Pesa confirmed the payment. The clinic is still waiting for the receipt. Do not resend.</p> : consultation.message && <p>{consultation.message}</p>}{consultation.status === 'PENDING' && <p>Edits apply to the next prompt. After one minute, the app can retry once if M-Pesa confirms this prompt failed.</p>}</>}
+            {consultation.status === 'UNKNOWN' && <p>Edits are for a future prompt. Check the previous payment before resending.</p>}
+            <div className="collect-actions">
+              <button type="button" className="collect-send" disabled={!canSendConsultation || !!consultation.status} onClick={sendConsultation}>
                 <WorkareaIcon area="mobile" />
-                {busy ? 'Sending…' : 'Send STK Push — KES ' + consultation.amount.toLocaleString('en-KE', {minimumFractionDigits: 2})}
-              </button>}
+                {busy && !consultation.status ? 'Sending…' : 'Send STK Push — KES ' + consultation.amount.toLocaleString('en-KE', {minimumFractionDigits: 2})}
+              </button>
+              <button type="button" className="collect-retry" disabled={!paymentCanRetry || !canSendConsultation} onClick={sendConsultation}>
+                <span aria-hidden="true">⟳</span>{busy && paymentCanRetry ? 'Sending…' : 'Retry'}
+              </button>
+              <button type="button" className="collect-cancel" onClick={closeConsultation}>
+                <span aria-hidden="true">×</span>Cancel
+              </button>
+            </div>
           </div></div>}
         </article>
 
         <article className="panel" id="open-visit">
           <div className="panel-heading"><div><p className="eyebrow">VISIT MANAGEMENT</p><h2>Open a visit</h2></div><span className="panel-symbol">↗</span></div>
           <form onSubmit={createVisit} className="form-grid">
-            <RecordPicker kind="patients" name="patientId" label="Patient"/>
+            <RecordPicker kind="patients" name="patientId" label="Patient" />
             <label>Visit type<select name="type" defaultValue="OUTPATIENT"><option value="OUTPATIENT">Outpatient</option><option value="INPATIENT">Inpatient</option></select></label>
             <label>Reason<input name="reason" maxLength={1000} required /></label>
             <button className="wide-button" disabled={busy}>Open visit</button>
@@ -612,21 +666,21 @@ export default function Home() {
 
       }
       <section className="panel patient-panel">
-        <div className="panel-heading list-heading"><div><p className="eyebrow">PATIENT REGISTER</p><h2>Patients &amp; visits</h2></div><input className="search" value={query} onChange={(event) => { setQuery(event.target.value);setPage(1);setPatientPage(1); }} placeholder="Search name or patient number" aria-label="Search patients" /></div>
+        <div className="panel-heading list-heading"><div><p className="eyebrow">PATIENT REGISTER</p><h2>Patients &amp; visits</h2></div><input id="patient-register-search" type="search" className="search" value={query} onChange={(event) => { setQuery(event.target.value);setPage(1);setPatientPage(1); }} placeholder="Search by name, patient number or phone" aria-label="Search patients" /></div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Patient</th><th>Phone</th><th>Type</th><th>Status</th>{canWorkflow && <th>Workflow</th>}{canPerform(user.role,'visits.delete') && <th>Action</th>}</tr></thead>
+            <thead><tr><th>Patient</th><th>Phone</th><th>Type</th><th>Status</th>{canWorkflow && <th>Workflow</th>}{canPerform(accessRoles(user),'visits.delete') && <th>Action</th>}</tr></thead>
             <tbody>
-              {visibleVisits.map((visit) => <tr key={visit.id}><td><strong>{visit.patient.firstName} {visit.patient.lastName}</strong><small>{visit.reason}</small></td><td>{visit.patient.phone ?? '—'}</td><td>{visit.type.replace('_', ' ')}</td><td><span className={`status ${visit.status.toLowerCase()}`}>{visit.status.replaceAll('_', ' ')}</span></td>{canWorkflow && <td><VisitWorkflow role={user.role} visit={visit} onSaved={() => refresh(query)} /></td>}{canPerform(user.role,'visits.delete') && <td><button type="button" className="visit-delete" disabled={busy} onClick={() => deleteVisit(visit)}>Delete</button></td>}</tr>)}
-              {visibleVisits.length === 0 && <tr><td colSpan={4 + (canWorkflow ? 1 : 0) + (canPerform(user.role,'visits.delete') ? 1 : 0)} className="empty">No visits yet. Register a patient, then open a visit.</td></tr>}
+              {visibleVisits.map((visit) => <tr key={visit.id}><td><strong>{visit.patient.firstName} {visit.patient.lastName}</strong><small>{visit.reason}</small></td><td>{visit.patient.phone ?? '—'}</td><td>{visit.type.replace('_', ' ')}</td><td><span className={`status ${visit.status.toLowerCase()}`}>{visit.status.replaceAll('_', ' ')}</span></td>{canWorkflow && <td><VisitWorkflow role={role} visit={visit} onSaved={() => refresh(query)} /></td>}{canPerform(accessRoles(user),'visits.delete') && <td><button type="button" className="visit-delete" disabled={busy} onClick={() => deleteVisit(visit)}>Delete</button></td>}</tr>)}
+              {visibleVisits.length === 0 && <tr><td colSpan={4 + (canWorkflow ? 1 : 0) + (canPerform(accessRoles(user),'visits.delete') ? 1 : 0)} className="empty">No visits yet. Register a patient, then open a visit.</td></tr>}
             </tbody>
           </table>
         </div>
         <nav className="inline-form" aria-label="Visit pages"><button className="quiet-button" disabled={page===1} onClick={()=>setPage(p=>p-1)}>Previous visits</button><span>Page {page}</span><button className="quiet-button" disabled={visits.length<50} onClick={()=>setPage(p=>p+1)}>Next visits</button></nav>
         <div className="patient-list">
-          {patients.map((patient) => <div className="patient-row" key={patient.id}><span className="avatar">{patient.firstName[0]}{patient.lastName[0]}</span><span><strong>{patient.firstName} {patient.lastName}</strong><small>{patient.phone ?? 'No phone'}</small></span><PatientChart id={patient.id} role={user.role} onChanged={() => refresh(query)} /></div>)}
+          {patients.map((patient) => <div className="patient-row" key={patient.id}><span className="avatar">{patient.firstName[0]}{patient.lastName[0]}</span><span><strong>{patient.firstName} {patient.lastName}</strong><small>{patient.phone ?? 'No phone'}</small></span><PatientChart id={patient.id} role={role} onChanged={() => refresh(query)} /></div>)}
           {patients.length === 0 && <p className="empty">No patients found.</p>}
-          {canPerform(user.role,'patients.read') && <nav className="inline-form" aria-label="Patient pages"><button className="quiet-button" disabled={patientPage===1} onClick={()=>setPatientPage(p=>p-1)}>Previous patients</button><span>Page {patientPage} · {patientTotal} patients</span><button className="quiet-button" disabled={patientPage*50>=patientTotal} onClick={()=>setPatientPage(p=>p+1)}>Next patients</button></nav>}
+          {canPerform(accessRoles(user),'patients.read') && <nav className="inline-form" aria-label="Patient pages"><button className="quiet-button" disabled={patientPage===1} onClick={()=>setPatientPage(p=>p-1)}>Previous patients</button><span>Page {patientPage} · {patientTotal} patients</span><button className="quiet-button" disabled={patientPage*50>=patientTotal} onClick={()=>setPatientPage(p=>p+1)}>Next patients</button></nav>}
         </div>
       </section>
       </>}
@@ -636,12 +690,12 @@ export default function Home() {
   );
 }
 
-function VisitEdit({visit,onSaved,role}:{visit:Visit;onSaved:()=>Promise<void>;role:string}) {
+function VisitEdit({visit,onSaved,role}:{visit:Visit;onSaved:()=>Promise<void>;role:readonly string[]}) {
  const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState('');
  return <><button type="button" className="quiet-button" onClick={()=>setOpen(true)}>Update</button>{open && <div className="consultation-overlay"><div className="consultation-payment" role="dialog" aria-modal="true" aria-label={`Update visit ${visit.visitNumber}`}><button type="button" className="consultation-close" aria-label="Close" onClick={()=>setOpen(false)}>×</button><h3>Update visit</h3><p>{visit.patient.firstName} {visit.patient.lastName} · {visit.visitNumber}</p><form className="visit-edit-form" onSubmit={async e=>{e.preventDefault();const data=new FormData(e.currentTarget);setBusy(true);setError('');try{await api(`/visits/${visit.id}`,{method:'PATCH',body:JSON.stringify({type:data.get('type'),reason:data.get('reason')})});await onSaved();setOpen(false);}catch(err){setError(err instanceof Error?err.message:'Unable to update visit.');}finally{setBusy(false);}}}><label>Visit type<select name="type" defaultValue={visit.type}><option value="OUTPATIENT">Outpatient</option><option value="INPATIENT">Inpatient</option></select></label><label>Reason<input name="reason" defaultValue={visit.reason} minLength={2} maxLength={1000} required /></label><button className="quiet-button" disabled={busy}>Save changes</button></form><VisitWorkflow visit={visit} role={role} onSaved={onSaved}/>{error && <p className="alert error" role="alert">{error}</p>}</div></div>}</>;
 }
 
-function VisitWorkflow({visit,onSaved,role}:{visit:Visit;onSaved:()=>Promise<void>;role:string}) {
+function VisitWorkflow({visit,onSaved,role}:{visit:Visit;onSaved:()=>Promise<void>;role:readonly string[]}) {
  const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const [history,setHistory]=useState<{id:string;toStatus:string;note?:string;changedAt:string;changedBy:{firstName:string;lastName:string}}[]|null>(null);
  return <><form className="workflow-form" onSubmit={async e=>{ e.preventDefault();const form=e.currentTarget;const data=new FormData(form);setBusy(true);setError('');try{await api(`/visits/${visit.id}/status`,{method:'POST',body:JSON.stringify({status:data.get('status'),note:data.get('note')||undefined})});await onSaved();form.reset();}catch(err){setError(err instanceof Error?err.message:'Unable to update visit.');}finally{setBusy(false);} }}>

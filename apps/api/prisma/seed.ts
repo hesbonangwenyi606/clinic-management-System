@@ -10,9 +10,9 @@ async function main(): Promise<void> {
   const email = process.env.CMS_BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.CMS_BOOTSTRAP_ADMIN_PASSWORD;
 
-  if (!email || !password || password.length < 14) {
+  if (!email || !password || password.length < 6 || Buffer.byteLength(password) > 72 || !/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
     throw new Error(
-      'Set CMS_BOOTSTRAP_ADMIN_EMAIL and a unique CMS_BOOTSTRAP_ADMIN_PASSWORD of at least 14 characters before seeding.',
+      'Set CMS_BOOTSTRAP_ADMIN_EMAIL and a unique CMS_BOOTSTRAP_ADMIN_PASSWORD with at least six characters, including uppercase and lowercase letters, and at most 72 UTF-8 bytes.',
     );
   }
 

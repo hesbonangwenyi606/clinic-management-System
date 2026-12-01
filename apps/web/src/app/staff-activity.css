@@ -1,0 +1,66 @@
+.staff-activity {
+  margin: 16px 0;
+}
+
+.staff-activity .reference-card-heading {
+  gap: 12px;
+}
+
+.staff-activity .reference-card-heading small {
+  display: block;
+  margin-top: 4px;
+}
+
+.staff-activity .reference-card-heading button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.staff-activity-grid, .patient-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 10px;
+}
+
+.staff-activity-grid button, .patient-dashboard-grid > div {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #edf4ff;
+  color: #163b72;
+}
+
+.staff-activity-grid button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.staff-activity-grid button:hover {
+  background: #e2edff;
+  border-color: #94b9f0;
+}
+
+.staff-activity-grid b, .staff-activity-grid strong {
+  display: block;
+}
+
+.staff-activity-grid b, .patient-dashboard-grid dt { font-size: .8rem; }
+.staff-activity-grid strong, .patient-dashboard-grid dd { margin: 3px 0 0; font-size: 1.14rem; font-weight: 750; }
+.staff-activity-grid svg, .staff-activity .reference-card-heading svg { width: 17px; height: 17px; }
+.patient-dashboard { margin-bottom: 14px; }
+.patient-dashboard-grid { margin-bottom: 0; }
+
+html[data-theme="dark"] :is(.staff-activity-grid button,.patient-dashboard-grid > div) {
+  background: #263e53;
+  color: #e3efff;
+}
+html[data-theme="dark"] .staff-activity-grid button:hover { background: #304f69; }

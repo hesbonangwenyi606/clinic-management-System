@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800&display=swap");
+
 :root{--ink:#17243a;--muted:#758198;--blue:#1268e8;--blue-dark:#0d4fb8;--border:#e4e9f1;--surface:#fff;--bg:#f4f7fb;--green:#148a62}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;font-family:Arial,Helvetica,sans-serif;color:var(--ink);background:var(--bg)}
@@ -331,7 +333,7 @@ button[aria-busy='true']::before {
 /* Patient desk: a quieter header and clearly grouped work areas. */
 .workspace{background:#f4f8fa}
 .workspace .topbar{border-bottom:1px solid #dce8ed}
-.workspace .brand-line strong{color:#18354c;letter-spacing:-.02em}
+.workspace .brand-line strong{color:#18354c;letter-spacing:-.02em;font-size:clamp(1.125rem,2.2vw,1.5rem);line-height:1.15}
 .workspace .brand-line small,.workspace .user-area small{color:#78909e}
 .workspace .user-area>span{color:#29485e}
 .workspace .module-tabs{background:#eaf1f4;border-color:#dce8ed;box-shadow:inset 0 1px 2px #24475e08}
@@ -473,6 +475,11 @@ html[data-theme='dark'] .workspace > .motion-page > .stats .stat-card small{colo
 .inpatient-form .record-picker{display:grid;gap:10px}
 .inpatient-form .record-picker .inline-form{align-items:center}
 .inpatient-form .record-picker .inline-form small{color:var(--muted)}
+.record-picker-combined{position:relative;min-width:0}
+.record-picker-results{position:absolute;top:100%;left:0;right:0;z-index:5;max-height:260px;overflow:auto;margin-top:4px;padding:6px;background:#fff;border:1px solid #c2cddd;border-radius:8px;box-shadow:0 8px 20px #14294a1a}
+.record-picker-results [role="option"]{padding:8px 10px;border-radius:5px;cursor:pointer}
+.record-picker-results [role="option"]:hover,.record-picker-results [role="option"][data-active="true"],.record-picker-results [role="option"][aria-selected="true"]{background:#edf3ff}
+.record-picker-results > small{display:block;padding:8px 10px}
 .inpatient-list-heading{margin-bottom:10px}
 .inpatient-filters{margin-bottom:14px}
 .inpatient>.inline-form{align-items:center;margin-top:14px;color:var(--muted);font-size:.8rem}
@@ -1055,6 +1062,7 @@ html[data-theme='dark'] .desk-reference .patient-panel th {color: #e2edf5}
 @media(max-width:700px){.workspace.reference-dashboard{padding:0 16px 30px}.reference-dashboard .reference-sidebar{position:static;width:auto;margin:0 -16px;padding:12px 16px}.reference-dashboard .reference-brand{padding-bottom:10px}.reference-dashboard .reference-sidebar nav{display:flex;overflow-x:auto}.reference-dashboard .reference-sidebar nav button{white-space:nowrap}}
 .workspace.workarea-reference{position:relative;width:100%;min-height:100vh;margin:0;padding:0 28px 36px 288px;background:#f7f7f6;color:#0b2343}
 .workarea-reference .workspace-navigation{display:none}
+.workarea-reference .workspace-page-title{margin:0;font-size:clamp(1.125rem,2.2vw,1.5rem);line-height:1.15;overflow-wrap:anywhere}
 .workarea-reference .reference-sidebar{position:absolute;top:0;left:0;bottom:0;width:260px;padding:18px 10px;background:#062446;border:0;color:#fff}
 .workarea-reference .reference-brand{padding:0 10px 18px;margin-bottom:8px;border-bottom:1px solid #ffffff1a;font-size:1.1rem;line-height:1.1;color:#fff}
 .workarea-reference .reference-brand span{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#008a92;color:#fff;font-size:1.6rem}
@@ -1271,4 +1279,130 @@ html[data-theme='dark'] .consultation-fee-dialog .alert.error {background: #492a
   .consultation-fee-dialog .consultation-summary > div + div {border-left: 0; border-top: 1px solid #c8d1de}
   .consultation-fee-dialog .collect-amount {grid-template-columns: auto minmax(0, 1fr)}
   .consultation-fee-dialog .collect-amount small {grid-column: 2; justify-self: start}
+}
+
+:root .consultation-overlay .consultation-payment.consultation-fee-dialog {
+  --collect-unit:clamp(.5rem,1vw,.625rem);
+  width:min(100%,680px);
+  padding:calc(2.5 * var(--collect-unit));
+  padding-bottom:calc(2.5 * var(--collect-unit));
+  gap:calc(1.65 * var(--collect-unit));
+  background:#132633;
+  border:2px solid #405a6d;
+  border-radius:calc(2.5 * var(--collect-unit));
+  color:#f7fbff;
+  font-family:Roboto,Arial,sans-serif;
+}
+:root .consultation-overlay .consultation-fee-dialog .consultation-close {top:calc(2.7 * var(--collect-unit));right:calc(2.5 * var(--collect-unit));color:#c3d4e2;font-size:calc(3.7 * var(--collect-unit))}
+.consultation-fee-dialog .collect-heading {gap:calc(2 * var(--collect-unit))}
+.consultation-fee-dialog .collect-heading h3 {font-size:clamp(1.35rem,4vw,2rem)}
+:root .consultation-overlay .consultation-fee-dialog .collect-heading p {color:#f7fbff;font-size:clamp(.8rem,2vw,1rem);margin-top:calc(.8 * var(--collect-unit))}
+.consultation-fee-dialog .collect-icon {width:calc(8.9 * var(--collect-unit));height:calc(8.6 * var(--collect-unit));border-radius:calc(2.2 * var(--collect-unit));background:linear-gradient(140deg,#179b37,#13862c);align-content:center;gap:2px}
+.consultation-fee-dialog .collect-icon svg {width:calc(3.4 * var(--collect-unit));height:calc(3.4 * var(--collect-unit))}
+.consultation-fee-dialog .collect-icon small {font-size:calc(1.8 * var(--collect-unit))}
+:root .consultation-overlay .consultation-fee-dialog .consultation-summary {background:#263f4f;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,.7fr);padding:calc(1.25 * var(--collect-unit));border-radius:calc(2.3 * var(--collect-unit))}
+.consultation-fee-dialog .consultation-summary > div {padding:calc(.45 * var(--collect-unit)) calc(1.35 * var(--collect-unit));column-gap:calc(1.25 * var(--collect-unit))}
+:root .consultation-overlay .consultation-fee-dialog .consultation-summary > div + div {border-color:#648095}
+.consultation-fee-dialog .consultation-summary svg {width:calc(2.8 * var(--collect-unit));height:calc(2.8 * var(--collect-unit))}
+:root .consultation-overlay .consultation-fee-dialog .consultation-summary span {color:#f7fbff;font-size:calc(1.4 * var(--collect-unit))}
+.consultation-fee-dialog .consultation-summary strong {font-size:calc(1.6 * var(--collect-unit));white-space:nowrap}
+:root .consultation-overlay .consultation-fee-dialog .collect-status {color:#fff;background:#295779;padding:3px calc(1.4 * var(--collect-unit))}
+:root .consultation-overlay .consultation-fee-dialog .collect-amount {background:#204c2c;border:2px solid #4a8f55;color:#f3fbf4!important;gap:calc(2.2 * var(--collect-unit));padding:calc(1.15 * var(--collect-unit)) calc(2.2 * var(--collect-unit));border-radius:calc(2.3 * var(--collect-unit))}
+.consultation-fee-dialog .collect-amount > svg {width:calc(3.9 * var(--collect-unit));height:calc(3.9 * var(--collect-unit))}
+.consultation-fee-dialog .collect-amount-edit > span:first-child {font-size:calc(1.85 * var(--collect-unit))}
+:root .consultation-overlay .consultation-fee-dialog .collect-currency {align-items:stretch;gap:0;border:2px solid #77ee89;border-radius:calc(1.4 * var(--collect-unit));overflow:hidden;background:#15332d;color:#fff;margin-top:calc(.6 * var(--collect-unit));font-size:calc(1.65 * var(--collect-unit))}
+.consultation-fee-dialog .collect-currency b {display:grid;place-items:center;padding:calc(1.05 * var(--collect-unit)) calc(1.8 * var(--collect-unit));border-right:1px solid #3e624f}
+:root .consultation-overlay .consultation-fee-dialog .collect-amount-edit input {width:100%;padding:0 calc(1.6 * var(--collect-unit));color:#fff;background:transparent}
+.consultation-fee-dialog .collect-amount-edit input:focus-visible {outline:2px solid #9df5ab;outline-offset:-3px}
+:root .consultation-overlay .consultation-fee-dialog .collect-amount small {color:#f3fbf4;border:2px solid #199640;font-size:calc(1.8 * var(--collect-unit));padding:calc(.7 * var(--collect-unit)) calc(1.35 * var(--collect-unit))}
+.consultation-fee-dialog .collect-phone {font-size:calc(1.7 * var(--collect-unit));gap:calc(.85 * var(--collect-unit))}
+.consultation-fee-dialog .collect-phone svg {width:calc(2.9 * var(--collect-unit));height:calc(2.9 * var(--collect-unit))}
+:root .consultation-overlay .consultation-fee-dialog .collect-phone input {background:#122634;color:#fff;border:2px solid #7591a4;border-radius:calc(2 * var(--collect-unit));min-height:calc(6 * var(--collect-unit));font-size:calc(1.9 * var(--collect-unit));padding:calc(.7 * var(--collect-unit)) calc(1.8 * var(--collect-unit))}
+.consultation-fee-dialog input::placeholder {color:#aabfce}
+.consultation-fee-dialog .collect-phone small {font-size:.85rem;color:#c3d4e2}
+:root .consultation-overlay .consultation-fee-dialog .collect-info {background:#204b2b;color:#f4fbf5!important;font-size:calc(1.65 * var(--collect-unit));gap:calc(1.3 * var(--collect-unit));padding:calc(1.25 * var(--collect-unit)) calc(2 * var(--collect-unit));border-radius:calc(2 * var(--collect-unit))}
+.consultation-fee-dialog .collect-info span {width:calc(4 * var(--collect-unit));height:calc(4 * var(--collect-unit));background:#199b38}
+.consultation-fee-dialog .collect-actions {display:grid;grid-template-columns:minmax(0,2.7fr) minmax(0,1fr) minmax(0,1fr);gap:calc(1.25 * var(--collect-unit));margin-top:calc(.8 * var(--collect-unit))}
+.consultation-fee-dialog .collect-actions button {display:flex;align-items:center;justify-content:center;gap:calc(1.15 * var(--collect-unit));min-height:calc(5.25 * var(--collect-unit));padding:calc(.6 * var(--collect-unit));border:2px solid;border-radius:calc(2.2 * var(--collect-unit));color:#fff;font-size:calc(1.65 * var(--collect-unit));font-weight:700;line-height:1.1;white-space:nowrap}
+.consultation-fee-dialog .collect-actions button:disabled {opacity:.82;cursor:not-allowed}
+.consultation-fee-dialog .collect-actions :is(svg,span) {flex:none;width:calc(3.4 * var(--collect-unit));height:auto;font-size:calc(3.8 * var(--collect-unit));line-height:1}
+.consultation-fee-dialog .collect-actions .collect-send {background:linear-gradient(#169b37,#12802b);border-color:#36de54}
+.consultation-fee-dialog .collect-actions .collect-retry {background:linear-gradient(#0a639e,#074775);border-color:#37c7f4}
+.consultation-fee-dialog .collect-actions .collect-cancel {background:linear-gradient(#fc252c,#cf1822);border-color:#ff797c}
+@media(max-width:600px){
+  :root .consultation-overlay .consultation-payment.consultation-fee-dialog {padding:14px}
+  :root .consultation-overlay .consultation-fee-dialog .consultation-summary {padding:8px}
+  .consultation-fee-dialog .consultation-summary > div {grid-template-columns:minmax(0,1fr);padding:4px 6px}
+  :root .consultation-overlay .consultation-fee-dialog .consultation-summary > div + div {border-top:0;border-left:1px solid #648095}
+  .consultation-fee-dialog .consultation-summary svg {display:none}
+  .consultation-fee-dialog .collect-actions {gap:5px}
+  .consultation-fee-dialog .collect-actions button {padding:3px;font-size:clamp(.625rem,2.3vw,.85rem)}
+  .consultation-fee-dialog .collect-actions :is(svg,span) {display:none}
+}
+
+:root .consultation-overlay .consultation-fee-dialog .payment-result:is([data-status='AWAITING_RECEIPT'],[data-status='CONFIRMED']) {
+  background:#204b2b;
+  color:#e3f9e8;
+  border:1px solid #4a8f55;
+}
+:root .consultation-overlay .consultation-fee-dialog .collect-status:is([data-status='AWAITING_RECEIPT'],[data-status='CONFIRMED']) {
+  background:#204b2b;
+  color:#e3f9e8;
+}
+
+.reference-metrics.patient-action-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.employee-menu-dropdown summary {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.employee-menu-dropdown fieldset {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.employee-menu-dropdown fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.employee-menu-dropdown fieldset input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.account-photo-avatar,.account-photo-preview {
+  display:block;
+  border-radius:50%;
+  object-fit:cover;
+}
+.account-photo-avatar {width:28px;height:28px}
+.account-photo-preview {width:72px;height:72px}
+.employee-password .password-toggle {
+  position:absolute;
+  top:50%;
+  right:4px;
+  transform:translateY(-50%);
+  display:grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  padding:0;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--muted);
 }

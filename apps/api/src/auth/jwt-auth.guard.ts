@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -9,6 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { AuthenticatedRequest, AuthenticatedUser } from './auth.types';
+import { ALLOW_TEMPORARY_PASSWORD, TEMPORARY_PASSWORD_MAX_FAILURES } from './temporary-password';
 import { PrismaService } from '../prisma/prisma.service';
 
 const SESSION_COOKIE = 'cms_session';
@@ -42,10 +44,18 @@ export class JwtAuthGuard implements CanActivate {
 
     const user = await this.prisma.user.findFirst({
       where: { id: payload.sub, active: true },
-      select: { id: true, email: true, firstName: true, lastName: true, role: true, sessionVersion: true },
+      select: { id: true, email: true, firstName: true, lastName: true, role: true, additionalRoles: true, sessionVersion: true, temporaryPasswordExpiresAt: true, temporaryPasswordFailures: true },
     });
     if (!user || !Object.values(UserRole).includes(user.role) || (payload.sessionVersion ?? 0) !== user.sessionVersion) {
       throw new UnauthorizedException('Account is unavailable.');
+    }
+    if (user.temporaryPasswordExpiresAt) {
+      if (user.temporaryPasswordExpiresAt.getTime() <= Date.now() || user.temporaryPasswordFailures >= TEMPORARY_PASSWORD_MAX_FAILURES) {
+        throw new UnauthorizedException('Temporary password is no longer available.');
+      }
+      if (!this.reflector.getAllAndOverride<boolean>(ALLOW_TEMPORARY_PASSWORD, [context.getHandler(), context.getClass()])) {
+        throw new ForbiddenException('Set a new password before opening the clinic workspace.');
+      }
     }
     if (user.role === 'PATIENT') {
       const account = await this.prisma.user.findUnique({where:{id:user.id},select:{patient:{select:{archivedAt:true}}}});
