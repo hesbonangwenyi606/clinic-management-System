@@ -15,7 +15,6 @@ import { LoadingState } from '../components/motion';
 import PatientChart from './patient-record';
 import Account, { PasswordChangeForm } from './account';
 import RecordPicker from '../components/record-picker';
-import PatientFlowReport from './patient-flow-report';
 
 import { api, ApiError } from '../lib/api';
 

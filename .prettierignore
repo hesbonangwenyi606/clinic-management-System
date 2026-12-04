@@ -1,0 +1,17 @@
+node_modules/
+.turbo/
+.next/
+dist/
+coverage/
+.backups/
+.idea/
+apps/web/next-env.d.ts
+*.tsbuildinfo
+.env*
+!.env.example
+pnpm-lock.yaml
+package-lock.json
+apps/api/prisma/migrations/
+apps/api/src/generated/
+docs/production-readiness/
+packages/access/index.d.ts

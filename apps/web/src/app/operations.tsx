@@ -41,7 +41,7 @@ export default function Operations({role,patients,visits,userId,embeddedArea,onP
  const [menuOpen,setMenuOpen] = useState(true);
  const mod = available.find(m => m.key === key) ?? available[0];
  const [rows,setRows] = useState<Row[]>([]);
- const [stock,setStock] = useState<Row[]>([]);
+ const [stock] = useState<Row[]>([]);
  const [page,setPage] = useState(1),[search,setSearch]=useState(''),[status,setStatus]=useState('');
  const request=useRef(0);
  const [error,setError] = useState(''); const [notice,setNotice] = useState(''); const [busy,setBusy] = useState(false); const [loading,setLoading] = useState(false);

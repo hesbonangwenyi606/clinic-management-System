@@ -99,7 +99,7 @@ function MenuDropdown({ roles, menuItems, onChange, disabled }: {
   </details>;
 }
 
-export default function Employees({ role, userId, patients, showTitle = true }: { role: RoleSet; userId: string; patients: Person[]; showTitle?: boolean }) {
+export default function Employees({ role, userId, showTitle = true }: { role: RoleSet; userId: string; patients: Person[]; showTitle?: boolean }) {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
