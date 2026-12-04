@@ -224,6 +224,8 @@ model StockMovement {
   id String @id @default(uuid()) @db.Uuid
   stockItemId String @db.Uuid
   stockItem StockItem @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
+  prescriptionId String? @unique @db.Uuid
+  prescription Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
   quantity Int
   reason String
   recordedBy String @db.Uuid
@@ -240,6 +242,7 @@ model Prescription {
   visit Visit @relation(fields: [visitId], references: [id], onDelete: Restrict)
   stockItemId String @db.Uuid
   stockItem StockItem @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
+  dispenseMovement StockMovement?
   quantity Int
   instructions String
   prescribedBy String @db.Uuid
@@ -320,7 +323,7 @@ model Appointment {
 model WorkflowEvent {
   id          String      @id @default(uuid()) @db.Uuid
   visitId     String      @db.Uuid
-  visit       Visit       @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  visit       Visit       @relation(fields: [visitId], references: [id], onDelete: Restrict)
   fromStatus  VisitStatus?
   toStatus    VisitStatus
   note        String?

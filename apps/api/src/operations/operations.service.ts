@@ -124,6 +124,7 @@ export class OperationsService {
   async openVisit(tx: Prisma.TransactionClient, id: string) {
     const record = await tx.visit.findUnique({ where: { id } });
     if (!record) throw new NotFoundException('Visit was not found.');
+    if (record.archivedAt) throw new ConflictException('Visit is archived.');
     if (['COMPLETED', 'DISCHARGED', 'CANCELLED'].includes(record.status))
       throw new BadRequestException('This visit is closed.');
     return record;
@@ -200,6 +201,7 @@ export class OperationsService {
           where: text
             ? { stockItem: { OR: [{ name: text }, { batch: text }] } }
             : undefined,
+          omit: { prescriptionId: true },
           include: { stockItem: true },
           orderBy,
           ...paged,
@@ -434,6 +436,7 @@ export class OperationsService {
       });
       return tx.stockMovement.create({
         data: { stockItemId: id, ...data, recordedBy: user.sub },
+        omit: { prescriptionId: true },
       });
     });
   }
@@ -476,6 +479,7 @@ export class OperationsService {
       await tx.stockMovement.create({
         data: {
           stockItemId: rx.stockItemId,
+          prescriptionId: rx.id,
           quantity: -rx.quantity,
           reason: `Prescription ${id}`,
           recordedBy: user.sub,

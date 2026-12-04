@@ -129,17 +129,49 @@ export class VisitsService {
     });
   }
 
+  private mutate<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
+    return this.prisma
+      .$transaction(work, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      })
+      .catch((error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2034'
+        )
+          throw new ConflictException(
+            'Visit or related records changed. Refresh and try again.',
+          );
+        throw error;
+      });
+  }
+
   async update(id: string, data: UpdateVisitDto, userId: string) {
     if (data.reason.trim().length < 2)
       throw new BadRequestException(
         'Visit reason must contain at least two characters.',
       );
-    return this.prisma.$transaction(async (tx) => {
+    return this.mutate(async (tx) => {
       const existing = await tx.visit.findUnique({
         where: { id },
-        select: { id: true },
+        select: {
+          status: true,
+          archivedAt: true,
+          admission: { select: { dischargedAt: true } },
+        },
       });
       if (!existing) throw new NotFoundException('Visit was not found.');
+      if (
+        existing.archivedAt ||
+        ['COMPLETED', 'DISCHARGED', 'CANCELLED'].includes(existing.status)
+      )
+        throw new ConflictException(
+          'Closed or archived visit details cannot be edited.',
+        );
+      if (existing.admission && data.type !== 'INPATIENT')
+        throw new ConflictException(
+          'A visit with admission history must remain inpatient.',
+        );
       const visit = await tx.visit.update({
         where: { id },
         data: { type: data.type, reason: data.reason.trim() },
@@ -158,60 +190,63 @@ export class VisitsService {
   }
 
   async remove(id: string, userId: string) {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const visit = await tx.visit.findUnique({
-          where: { id },
-          select: {
-            archivedAt: true,
-            admission: { select: { id: true } },
-            _count: {
-              select: {
-                careEntries: true,
-                labOrders: true,
-                invoices: true,
-                prescriptions: true,
-              },
+    return this.mutate(async (tx) => {
+      const visit = await tx.visit.findUnique({
+        where: { id },
+        select: {
+          archivedAt: true,
+          admission: { select: { dischargedAt: true } },
+          _count: {
+            select: {
+              workflowEvents: true,
+              careEntries: true,
+              labOrders: true,
+              invoices: true,
+              prescriptions: true,
             },
           },
+        },
+      });
+      if (!visit) throw new NotFoundException('Visit was not found.');
+      if (visit.archivedAt) return { deleted: false, archived: true };
+      if (visit.admission && !visit.admission.dischargedAt)
+        throw new ConflictException(
+          'Close the active admission before archiving this visit.',
+        );
+      const counts = visit._count;
+      if (
+        visit.admission ||
+        counts.workflowEvents ||
+        counts.careEntries ||
+        counts.labOrders ||
+        counts.invoices ||
+        counts.prescriptions
+      ) {
+        await tx.visit.update({
+          where: { id },
+          data: { archivedAt: new Date() },
         });
-        if (!visit) throw new NotFoundException('Visit was not found.');
-        if (visit.archivedAt) return { deleted: false, archived: true };
-        const counts = visit._count;
-        if (
-          visit.admission ||
-          counts.careEntries ||
-          counts.labOrders ||
-          counts.invoices ||
-          counts.prescriptions
-        ) {
-          await tx.visit.update({
-            where: { id },
-            data: { archivedAt: new Date() },
-          });
-          await tx.auditLog.create({
-            data: {
-              userId,
-              action: 'VISIT_ARCHIVED',
-              entityType: 'Visit',
-              entityId: id,
-            },
-          });
-          return { deleted: false, archived: true };
-        }
-        await tx.visit.delete({ where: { id } });
         await tx.auditLog.create({
           data: {
             userId,
-            action: 'VISIT_DELETED',
+            action: 'VISIT_ARCHIVED',
             entityType: 'Visit',
             entityId: id,
           },
         });
-        return { deleted: true };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+        return { deleted: false, archived: true };
+      }
+      await tx.visit.delete({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'VISIT_DELETED',
+          entityType: 'Visit',
+          entityId: id,
+        },
+      });
+      return { deleted: true };
+    });
   }
 
   async create(data: CreateVisitDto, userId: string) {
@@ -268,12 +303,14 @@ export class VisitsService {
     userId: string,
     role: RoleSet,
   ) {
-    return this.prisma.$transaction(async (transaction) => {
+    return this.mutate(async (transaction) => {
       const visit = await transaction.visit.findUnique({
         where: { id },
-        select: { status: true },
+        select: { status: true, archivedAt: true },
       });
       if (!visit) throw new NotFoundException('Visit was not found.');
+      if (visit.archivedAt)
+        throw new ConflictException('Archived visits cannot change status.');
       if (!ALLOWED_TRANSITIONS[visit.status].includes(data.status)) {
         throw new BadRequestException(
           `Visit cannot move from ${visit.status} to ${data.status}.`,
@@ -285,7 +322,7 @@ export class VisitsService {
         throw new BadRequestException(
           'Use the admission form to assign a bed and clinician.',
         );
-      if (['COMPLETED', 'DISCHARGED'].includes(data.status)) {
+      if (['COMPLETED', 'DISCHARGED', 'CANCELLED'].includes(data.status)) {
         const admission = await transaction.admission.findUnique({
           where: { visitId: id },
           select: { dischargedAt: true },

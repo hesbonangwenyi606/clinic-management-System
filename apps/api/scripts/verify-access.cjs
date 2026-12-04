@@ -134,12 +134,14 @@ async function verifyConfidentiality({
     data: { ward: 'Synthetic', name: randomUUID() },
   });
   bedId = bed.id;
+  const historicalTimestamp = new Date();
   const admission = await db.admission.create({
     data: {
       visitId: visit.id,
       bedId,
       clinicianId: clinicians[0].id,
-      dischargedAt: new Date(),
+      admittedAt: historicalTimestamp,
+      dischargedAt: historicalTimestamp,
       dischargeSummary: discharge,
       events: {
         create: {
@@ -1183,6 +1185,9 @@ async function main() {
           });
           await tx.payment.deleteMany({ where: { invoice: { visitId } } });
           await tx.invoice.deleteMany({ where: { visitId } });
+          await tx.stockMovement.deleteMany({
+            where: { prescription: { visitId } },
+          });
           await tx.prescription.deleteMany({ where: { visitId } });
           await tx.labOrder.deleteMany({ where: { visitId } });
           await tx.careEntry.deleteMany({ where: { visitId } });

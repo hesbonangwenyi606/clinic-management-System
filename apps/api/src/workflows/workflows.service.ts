@@ -282,6 +282,10 @@ export class WorkflowsService {
           include: { visit: true },
         });
         if (!admission) throw new NotFoundException('Admission was not found.');
+        if (admission.visit.archivedAt)
+          throw new ConflictException(
+            'Resolve the archived visit before discharging this admission.',
+          );
         if (admission.dischargedAt)
           throw new ConflictException('Admission is closed.');
         if (
