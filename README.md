@@ -9,6 +9,7 @@ A local full-stack clinic workspace built with Next.js, NestJS, PostgreSQL and P
 | Patient desk | Register/search patients, open outpatient/inpatient visits, update visit status and inspect workflow history |
 | Triage | Record temperature, blood pressure, pulse, weight, oxygen saturation and assessment notes |
 | Clinical records | Append visit assessments, diagnoses and treatment plans |
+| Inpatient | Manage beds and admissions, assign clinicians, transfer patients and discharge them with follow-up notes |
 | Laboratory | Request tests and record final results; finalized results cannot be overwritten |
 | Pharmacy | Prescribe a medicine batch and dispense once, with automatic stock deduction and usage history |
 | Inventory / procurement | Receive batches, record stock adjustments, track expiry dates and reorder levels |
@@ -21,29 +22,31 @@ A local full-stack clinic workspace built with Next.js, NestJS, PostgreSQL and P
 | Administration | Create role-assigned staff accounts, deactivate accounts and inspect audit entries |
 | Reports | Patient/visit counts, recorded collections by method, outstanding balances, pending tests, appointments and low-stock/expiry alerts |
 
-Departments are under **Departments & administration** after signing in. Actions and records are restricted by staff role on the API as well as in the interface. Clinical notes are append-only. Successful changes create audit entries in the same transaction. Billing and stock mutations use serializable transactions; conflicts return an instruction to refresh and retry. Money is stored as integer cents.
+Administrators and receptionists can open **View record** and select **Edit patient** to update patient details. Administrators can select **Delete patient** and confirm with the patient number. Patients linked to visits, appointments or a portal login are archived to preserve their history. Archiving disables portal access, edits, and new visits or appointments. The system permanently deletes unlinked patients and audits both actions.
+
+Departments are under **Departments & administration** after signing in. The API and interface enforce role permissions for changes and support read access through assigned department menus. Clinical notes are append-only. Successful changes create audit entries in the same transaction. Billing and stock mutations use serializable transactions; conflicts return an instruction to refresh and retry. Money is stored as integer cents.
 
 ## Role access
 
-Role permissions are defined once in `packages/access` and used by both the API and workspace.
+Role permissions are defined once in `packages/access` and used by both the API and workspace. The table shows default access before an administrator customizes an employee's menus.
 
 | Role | Access |
 | --- | --- |
 | Super administrator / clinic administrator | All departments, patient registration, visits and staff administration |
 | Receptionist | Register patients, open visits, search, view and edit patient records. No patient deletion, department tabs or visit status changes |
-| Clinician 1, 2 or 3 | Clinical records, Laboratory, Pharmacy stock, Stock usage history, Recovery |
+| Clinician 1, 2 or 3 | Clinical records, Triage, Laboratory, Pharmacy stock, Stock usage history, Recovery and Inpatient |
 
 Clinicians can add clinical notes and request laboratory tests. Pharmacy stock, stock usage history and recovery are view-only for clinicians. Prescribing is available within **Clinical records**, with dispensing reserved for pharmacy staff. Other specialist roles retain their department access.
 
-In **Departments & administration ? Staff administration**, an administrator can create accounts with assigned roles or use **Edit roles** on an existing staff account, select the roles to assign, and click **Save roles**. Role changes are audited and enforced by the API on the next request, including for users with existing sessions. Refresh or sign in again to update the visible navigation. Only a super administrator may assign/manage clinic administrators; nobody can change their own role, a super administrator's role, or convert a patient account into staff.
+In **Employees**, open an employee's details and select **Edit roles** to change their assigned roles. Use **Edit menu** to customize the employee's visible menus. Selecting a department outside the employee's role grants read access to that department, including reports and inpatient bed and admission lists. Employee administration requires an administrator role. The API applies role and menu changes on the next request, including for existing sessions. Refresh or sign in again to update navigation. Only a super administrator can assign or manage clinic administrator roles. Administrators cannot change their own role, change a super administrator's role, or convert a patient account into staff.
 
 ## Add employees and assign passwords
 
 Administrators can click **Employees** in the top workspace navigation, or **Departments & administration → Employees & accounts**.
 
-Enter the employee's first name, last name and login email, then select their **User Role**. Use **Access** to choose which menus are shown for the selected role. Click **Create employee login** to generate a six-digit temporary password. Use **Show** or **Copy login details** to share the credentials with the employee. The employee chooses a permanent password on first sign-in. Permanent passwords need at least six characters, including an uppercase and a lowercase letter. The credentials disappear when dismissed or when leaving the page.
+Enter the employee's first name, last name and login email, then select their **User Role**. Use **Access** to select the department menus the employee can open and read. The role governs changes to records and employee administration. Click **Create employee login** to generate a six-digit temporary password. Use **Show** or **Copy login details** to share the credentials with the employee. The employee chooses a permanent password on first sign-in. Permanent passwords need at least six characters, including an uppercase and a lowercase letter. The credentials disappear when dismissed or when leaving the page.
 
-The employee directory supports name/email search and role/status filters. Use **Edit details** to update names and login email, **Edit roles** to change department access, **Reset password** to assign new credentials, and **Reactivate** to restore an inactive account. Password resets and deactivation invalidate previous sessions; reactivation does not restore old sessions. **Delete account** requires typing the account email: unused accounts are permanently deleted, while accounts linked to clinic activity are deactivated so their history is preserved. Own accounts and protected administrator accounts cannot be changed through these employee actions. A **Patient portal account** option also lets administrators provision a patient login linked to a recent patient record.
+The employee directory supports name/email search and role/status filters. Use **Edit details** to update names and login email, **Reset password** to assign new credentials, and **Reactivate** to restore an inactive account. Password resets and deactivation invalidate previous sessions. **Delete account** requires typing the account email. The system permanently deletes unused accounts and deactivates accounts linked to clinic activity to preserve their history. Own accounts and protected administrator accounts cannot be changed through these employee actions. The **Patient portal account** option lets administrators provision a patient login linked to a recent patient record.
 
 Use **Edit access** in the directory header to rename or hide workspace menus and add named shortcuts to destination sections. Changes apply when staff sign in or refresh. Staff see shortcuts to sections that contain a menu they can access. The Employees menu remains available to administrators who can manage access.
 
@@ -55,7 +58,7 @@ Signed-in administrators receive an in-app notification when reception registers
 
 ## Management reports
 
-Boss and administrator accounts can open **Reports** directly from the workspace navigation, or **Departments & administration → Reports**. Accountants also have report access. Receptionists and clinicians cannot access this page or its API.
+Administrators and accountants have report access by default. Other staff can view reports when an administrator assigns them the **Reports** menu. Open **Reports** from the workspace navigation or **Departments & administration → Reports**.
 
 Select **From date** / **To date**, use **Today**, **This month**, or **All dates / reset**, then **Apply filters**. Dates include the entire selected day in Africa/Nairobi time. Visit status filters visits and distinct patients served, care department filters care entries, and collection method filters recorded collections. Other period totals retain their own date basis (registration, charge/payment creation, expense incurred date, prescription dispensing, or appointment schedule). Outstanding balances cover all dates and payment methods; stock alerts show current inventory. Download the displayed aggregates with **Download CSV**.
 
@@ -129,7 +132,7 @@ All routes below are relative to `/api/v1`; authenticated requests use the sessi
 
 - Authentication: `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/password`
 - Health: `GET /health/live`, `GET /health/ready`
-- Patients: `GET /patients?search=&page=&pageSize=`, `GET /patients/:id`, `POST /patients`
+- Patients: `GET /patients?search=&page=&pageSize=`, `GET /patients/:id`, `POST /patients`, `PATCH /patients/:id`, `DELETE /patients/:id`
 - Visits: `GET /visits?status=`, `POST /visits`, `POST /visits/:id/status`, `GET /visits/:id/history`
 - Department lists: `GET /operations/:area`, where area is `care`, `labs`, `stock`, `prescriptions`, `invoices`, `movements`, `appointments`, `expenses`, `staff` or `audit`
 - Care: `POST /operations/care` with `visitId`, `department`, `summary`, `details`. Departments: `TRIAGE`, `CLINICAL`, `RECOVERY`, `CATERING`
@@ -179,5 +182,3 @@ Consultation STK Push uses Safaricom’s Daraja sandbox. Configure the `MPESA_*`
 ## Integration and release limits
 
 Billing supports manual M-Pesa and bank receipt records. The consultation STK Push integration uses Daraja sandbox only. Patient accounts must be provisioned by a clinic administrator; public signup is disabled. Automatic bank reconciliation, clinician scheduling/capacity allocation and external clinical terminology integration are not implemented. Care entries do not implement prescribing decision support or diagnostic interpretation. Database backups, production monitoring, privacy/compliance review and clinical acceptance testing must be configured for an actual deployment. This implementation has not been approved for live medical use.
-
-Patient records: admins and receptionists can use **View record ? Edit patient** to update patient details. Only the boss and administrators see **Delete patient** or can call the delete API. Deletion requires confirming the patient number. Patients with visits, appointments, or a portal login are archived from the active directory, preserving their history and disabling portal access; unlinked patients are permanently deleted. Archived patients cannot be edited or open new visits/appointments. All changes are audit logged.
