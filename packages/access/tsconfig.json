@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "types": [],
+    "newLine": "lf"
+  },
+  "files": ["index.js"]
+}
