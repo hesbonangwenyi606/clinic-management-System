@@ -1,0 +1,7 @@
+# Migration execution and recovery
+
+Run the existing `pnpm db:deploy` entry point with the Phase 3 application release. Protect a production target with a verified backup, a controlled write pause, and approved operator access. Check for incompatible active admissions, multiple active admissions per patient, and discharge times preceding admission. Use the query predicates in the migration to identify affected records. Clinical owners should resolve any real inconsistency before deployment. The migration does not repair data.
+
+The isolated upgrade rehearsal deliberately seeded an incompatible active admission on the Phase 2 schema. Prisma reported a failed transaction. Running the SQL through psql with error-stop surfaced the specific preflight diagnostic. The row and original schema remained intact. After correcting only the synthetic fault, `prisma migrate resolve --rolled-back 20261204190000_phase3_integrity` followed by `pnpm db:deploy` succeeded. Confirm the target, migration state, rollback of DDL and approved data correction before using this recovery sequence.
+
+A failed migration is distinct from rolling back a successful release. Do not restore cascading deletion or discard typed dispensing links to roll back application code. An older application can conflict with the restrictive event FK when deleting visits, so use a reviewed forward fix or a coordinated and tested restore. Successful application rollback and production-duration locking were not rehearsed. [PostgreSQL locks](https://www.postgresql.org/docs/16/explicit-locking.html)

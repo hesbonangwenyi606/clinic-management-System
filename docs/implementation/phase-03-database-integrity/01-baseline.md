@@ -1,0 +1,7 @@
+# Phase 3 baseline
+
+Started on the clean, tracked `charles-dev-changes` branch at `1202b28` with authorization commit `510894f` present. The hosted validation workflow succeeded on that starting revision. [Phase 2 hosted run](https://github.com/hesbonangwenyi606/clinic-management-System/actions/runs/47380806614)
+
+The host used Node.js 24.19.0 and pnpm 10.34.9, with Turborepo 2.11.13 and the same three private workspaces. The Phase 2 starting tree had 24 migrations, 65 API tests, five access parity tests and one declaration check. The Phase 2 release evidence records 233 live checks, two integration scenarios through both root entry points, four browser scenarios, eight web lint warnings, 58 grandfathered formatting entries and 11 registry advisory IDs. The starting workspace check and the two existing integration scenarios were rerun. An isolated checkout of the starting revision reran all 233 authorization checks against the original 24 migrations in 5.24s. The final Phase 3 run verifies the same expectations against all 25 migrations. [Phase 2 final report](../phase-02-authorization/11-final-review-and-closeout.md)
+
+Baseline database investigation applied the historical tree to disposable PostgreSQL 16 and used synthetic data. It reproduced a stranded active admission after cancellation, and a closed visit whose ordinary edit and deletion removed two workflow events. No development volumes or clinical data were used.

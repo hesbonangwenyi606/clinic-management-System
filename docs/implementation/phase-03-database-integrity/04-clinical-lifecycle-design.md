@@ -1,0 +1,7 @@
+# Clinical lifecycle design
+
+Ordinary cancellation remains available under existing roles and transitions. A visit with an active admission cannot become completed, discharged, cancelled or archived through the generic visit operation. Staff should close the admission through the established discharge workflow. If the visit is temporarily referred or waiting, use a permitted transition back to clinical care before discharge. The system does not synthesize a discharge summary or reopen a discharged visit to cancel it.
+
+Admission still reserves an eligible bed and writes visit and admission events. Transfer updates bed assignment and preserves its history. Discharge releases the bed by closing the admission and commits its summary and both event trails atomically. Ordinary edits cannot change a history-bearing inpatient encounter to outpatient or rewrite a closed or archived visit. Open visit administrative corrections remain supported.
+
+Visits with operational workflow events are archived, even when their only event is registration. An empty record without events or other dependencies can still be deleted. Archived visits reject new ordinary clinical work. Finalized lab results retain their original text and the established amendment path, including legitimate result completion after a patient leaves. Existing state rules for dispensing and billing are unchanged. Patient archival and authorized historical reads remain governed by the established scope. Phase 9 owns retention and exceptional correction policy.
