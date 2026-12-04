@@ -1,0 +1,8 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+engineStrict: true
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - esbuild

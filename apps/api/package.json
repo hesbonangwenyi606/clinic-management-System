@@ -3,21 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "nest start --watch",
+    "dev": "pnpm run db:generate && nest start --watch",
     "build": "nest build",
     "start": "node dist/main.js",
-    "typecheck": "tsc --noEmit",
-    "db:generate": "prisma generate",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit --incremental false",
+    "db:generate": "prisma generate --config prisma.schema.config.ts",
+    "db:validate": "prisma validate --config prisma.schema.config.ts",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "tsx prisma/seed.ts",
-    "test": "npm run build && node --test test/*.test.cjs",
     "db:deploy": "prisma migrate deploy",
-    "test:integration": "npm run build && node --test test/*.integration.cjs",
-    "test:integration:full": "npm run build && node --test test/*.integration.cjs test/extended.integration.cjs",
+    "db:seed": "tsx prisma/seed.ts",
+    "test": "pnpm run db:generate && pnpm run build && pnpm run test:compiled",
+    "test:compiled": "node --test --experimental-test-isolation=none --test-reporter=spec test/*.test.cjs",
+    "test:integration": "pnpm run db:generate && pnpm run build && node --test test/*.integration.cjs",
+    "test:integration:full": "pnpm run test:integration",
     "verify:access": "node scripts/verify-access.cjs"
   },
   "dependencies": {
-    "@cms/access": "*",
+    "@cms/access": "workspace:*",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/jwt": "^11.0.0",
@@ -39,8 +42,10 @@
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^8.0.2",
+    "eslint": "9.39.4",
     "prisma": "^6.0.0",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "typescript-eslint": "8.63.0"
   }
 }

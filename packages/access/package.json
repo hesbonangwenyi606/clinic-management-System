@@ -3,5 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "main": "index.js",
-  "types": "index.d.ts"
+  "types": "index.d.ts",
+  "scripts": {
+    "types:generate": "tsc --project tsconfig.json",
+    "typecheck": "node --test declarations.test.cjs",
+    "test": "node --test access.test.cjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
 }

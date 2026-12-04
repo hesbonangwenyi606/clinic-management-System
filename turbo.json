@@ -1,0 +1,77 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "remoteCache": {
+    "enabled": false
+  },
+  "globalDependencies": [".node-version", ".prettierrc"],
+  "tasks": {
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "build": {
+      "dependsOn": ["transit"]
+    },
+    "@cms/web#build": {
+      "dependsOn": ["transit"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env",
+        ".env.local",
+        ".env.production",
+        ".env.production.local"
+      ],
+      "env": ["NEXT_PUBLIC_API_URL"],
+      "passThroughEnv": ["NEXT_TELEMETRY_DISABLED"]
+    },
+    "@cms/api#build": {
+      "dependsOn": ["transit", "db:generate"],
+      "outputs": ["dist/**"]
+    },
+    "db:generate": {
+      "cache": false
+    },
+    "@cms/api#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "JWT_SECRET",
+        "CMS_*",
+        "SMTP_*",
+        "MPESA_*"
+      ]
+    },
+    "@cms/web#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["NEXT_PUBLIC_API_URL", "NEXT_TELEMETRY_DISABLED"]
+    },
+    "lint": {
+      "dependsOn": ["transit"],
+      "cache": false
+    },
+    "typecheck": {
+      "dependsOn": ["transit"],
+      "cache": false
+    },
+    "@cms/api#typecheck": {
+      "dependsOn": ["transit", "db:generate"],
+      "cache": false
+    },
+    "@cms/web#typecheck": {
+      "dependsOn": ["transit", "build"],
+      "cache": false
+    },
+    "test": {
+      "dependsOn": ["transit"]
+    },
+    "@cms/api#test:compiled": {
+      "dependsOn": ["build", "db:generate"]
+    }
+  }
+}

@@ -2,20 +2,31 @@
   "name": "clinic-management-system",
   "version": "0.1.0",
   "private": true,
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev --workspace @cms/api\" \"npm:dev --workspace @cms/web\"",
-    "build": "npm run build --workspace @cms/api && npm run build --workspace @cms/web",
-    "typecheck": "npm run typecheck --workspace @cms/api && npm run typecheck --workspace @cms/web",
-    "test": "npm run test --workspace @cms/api"
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test:compiled @cms/access#test",
+    "format": "prettier --write .",
+    "format:check": "node scripts/check-format.cjs",
+    "check": "pnpm format:check && turbo run lint typecheck build test:compiled @cms/access#test",
+    "db:generate": "pnpm --filter @cms/api run db:generate",
+    "db:validate": "pnpm --filter @cms/api run db:validate",
+    "db:migrate": "pnpm --filter @cms/api run db:migrate",
+    "db:deploy": "pnpm --filter @cms/api run db:deploy",
+    "db:seed": "pnpm --filter @cms/api run db:seed",
+    "test:integration": "pnpm --filter @cms/api run test:integration",
+    "test:integration:full": "pnpm --filter @cms/api run test:integration:full",
+    "verify:access": "pnpm --filter @cms/api run verify:access"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "prettier": "3.8.3",
+    "turbo": "2.11.13"
   },
   "engines": {
-    "node": ">=20"
-  }
+    "node": "22.23.5",
+    "pnpm": "10.34.9"
+  },
+  "packageManager": "pnpm@10.34.9"
 }
