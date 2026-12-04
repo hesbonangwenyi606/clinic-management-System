@@ -24,29 +24,29 @@ A local full-stack clinic workspace built with Next.js, NestJS, PostgreSQL and P
 
 Administrators and receptionists can open **View record** and select **Edit patient** to update patient details. Administrators can select **Delete patient** and confirm with the patient number. Patients linked to visits, appointments or a portal login are archived to preserve their history. Archiving disables portal access, edits, and new visits or appointments. The system permanently deletes unlinked patients and audits both actions.
 
-Departments are under **Departments & administration** after signing in. The API and interface enforce role permissions for changes and support read access through assigned department menus. Clinical notes are append-only. Successful changes create audit entries in the same transaction. Billing and stock mutations use serializable transactions; conflicts return an instruction to refresh and retry. Money is stored as integer cents.
+Departments are under **Departments & administration** after signing in. The API enforces role-based authorization for both reads and writes. Menu configuration controls navigation visibility and does not independently grant backend permissions. Clinical notes are append-only. Successful changes create audit entries in the same transaction. Billing and stock mutations use serializable transactions; conflicts return an instruction to refresh and retry. Money is stored as integer cents.
 
 ## Role access
 
-Role permissions are defined once in `packages/access` and used by both the API and workspace. The table shows default access before an administrator customizes an employee's menus.
+Role permissions are defined once in `packages/access` and used by both the API and workspace. The table summarizes default role permissions. Menu customization does not independently grant API access.
 
-| Role | Access |
-| --- | --- |
-| Super administrator / clinic administrator | All departments, patient registration, visits and staff administration |
-| Receptionist | Register patients, open visits, search, view and edit patient records. No patient deletion, department tabs or visit status changes |
-| Clinician 1, 2 or 3 | Clinical records, Triage, Laboratory, Pharmacy stock, Stock usage history, Recovery and Inpatient |
+| Role                                       | Access                                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Super administrator / clinic administrator | All departments, patient registration, visits and staff administration                                                              |
+| Receptionist                               | Register patients, open visits, search, view and edit patient records. No patient deletion, department tabs or visit status changes |
+| Clinician 1, 2 or 3                        | Clinical records, Triage, Laboratory, Pharmacy stock, Stock usage history, Recovery and Inpatient                                   |
 
-Clinicians can add clinical notes and request laboratory tests. Pharmacy stock, stock usage history and recovery are view-only for clinicians. Prescribing is available within **Clinical records**, with dispensing reserved for pharmacy staff. Other specialist roles retain their department access.
+Clinicians can add clinical notes and request laboratory tests. Triage, recovery, pharmacy stock and stock usage history are read-only for standalone clinician roles. Triage and recovery writes and amendments require an independently assigned role with the relevant permission. Prescribing is available within **Clinical records**, with dispensing reserved for pharmacy staff. Other specialist roles retain their department access.
 
-In **Employees**, open an employee's details and select **Edit roles** to change their assigned roles. Use **Edit menu** to customize the employee's visible menus. Selecting a department outside the employee's role grants read access to that department, including reports and inpatient bed and admission lists. Employee administration requires an administrator role. The API applies role and menu changes on the next request, including for existing sessions. Refresh or sign in again to update navigation. Only a super administrator can assign or manage clinic administrator roles. Administrators cannot change their own role, change a super administrator's role, or convert a patient account into staff.
+In **Employees**, open an employee's details and select **Edit roles** to change their assigned roles. Use **Edit menu** to customize the employee's visible menus. Menu customization controls navigation visibility. Access to department records, reports and inpatient data remains subject to backend authorization. Employee administration requires an administrator role. The API applies role changes on the next request, including for existing sessions. Menu changes affect navigation. Refresh or sign in again to update navigation. Only a super administrator can assign or manage clinic administrator roles. Administrators cannot change their own role, change a super administrator's role, or convert a patient account into staff.
 
 ## Add employees and assign passwords
 
 Administrators can click **Employees** in the top workspace navigation, or **Departments & administration → Employees & accounts**.
 
-Enter the employee's first name, last name and login email, then select their **User Role**. Use **Access** to select the department menus the employee can open and read. The role governs changes to records and employee administration. Click **Create employee login** to generate a six-digit temporary password. Use **Show** or **Copy login details** to share the credentials with the employee. The employee chooses a permanent password on first sign-in. Permanent passwords need at least six characters, including an uppercase and a lowercase letter. The credentials disappear when dismissed or when leaving the page.
+Enter the employee's first name, last name and login email, then select their **User Role**. Use **Access** to choose which authorized menus are shown. Assigned roles determine backend access. Click **Create employee login** to generate a six-digit temporary password. Use **Show** or **Copy login details** to share the credentials with the employee. The employee chooses a permanent password on first sign-in. Permanent passwords need at least six characters, including an uppercase and a lowercase letter. The credentials disappear when dismissed or when leaving the page.
 
-The employee directory supports name/email search and role/status filters. Use **Edit details** to update names and login email, **Reset password** to assign new credentials, and **Reactivate** to restore an inactive account. Password resets and deactivation invalidate previous sessions. **Delete account** requires typing the account email. The system permanently deletes unused accounts and deactivates accounts linked to clinic activity to preserve their history. Own accounts and protected administrator accounts cannot be changed through these employee actions. The **Patient portal account** option lets administrators provision a patient login linked to a recent patient record.
+The employee directory supports name/email search and role/status filters. Use **Edit details** to update names and login email, **Reset password** to assign new credentials, and **Reactivate** to restore an inactive account. Password resets and deactivation invalidate previous sessions; reactivation does not restore old sessions. **Delete account** requires typing the account email. The system permanently deletes unused accounts and deactivates accounts linked to clinic activity to preserve their history. Own accounts and protected administrator accounts cannot be changed through these employee actions. The **Patient portal account** option lets administrators provision a patient login linked to a recent patient record.
 
 Use **Edit access** in the directory header to rename or hide workspace menus and add named shortcuts to destination sections. Changes apply when staff sign in or refresh. Staff see shortcuts to sections that contain a menu they can access. The Employees menu remains available to administrators who can manage access.
 
@@ -58,71 +58,52 @@ Signed-in administrators receive an in-app notification when reception registers
 
 ## Management reports
 
-Administrators and accountants have report access by default. Other staff can view reports when an administrator assigns them the **Reports** menu. Open **Reports** from the workspace navigation or **Departments & administration → Reports**.
+Administrators and accountants have report access according to their assigned permissions. Displaying the **Reports** menu does not independently grant access to the reports API. Open **Reports** from the workspace navigation or **Departments & administration → Reports**.
 
 Select **From date** / **To date**, use **Today**, **This month**, or **All dates / reset**, then **Apply filters**. Dates include the entire selected day in Africa/Nairobi time. Visit status filters visits and distinct patients served, care department filters care entries, and collection method filters recorded collections. Other period totals retain their own date basis (registration, charge/payment creation, expense incurred date, prescription dispensing, or appointment schedule). Outstanding balances cover all dates and payment methods; stock alerts show current inventory. Download the displayed aggregates with **Download CSV**.
 
 The API accepts `GET /operations/reports?from=YYYY-MM-DD&to=YYYY-MM-DD&status=COMPLETED&department=CLINICAL&method=CASH`. Every filter is optional. Invalid dates, reversed ranges and unknown filter values return a validation error.
 
+## Workspace architecture
+
+| Workspace                          | Ownership                                                                  |
+| ---------------------------------- | -------------------------------------------------------------------------- |
+| `@cms/web` in `apps/web`           | Next.js routes, UI, frontend validation and API client                     |
+| `@cms/api` in `apps/api`           | NestJS, authoritative authorization, business rules, Prisma and PostgreSQL |
+| `@cms/access` in `packages/access` | Access definitions shared by the web and API                               |
+
+Each application depends on the shared access package. The web application reaches clinic data over the API. Future Redis, BullMQ and workers belong in the backend workspace.
+
 ## Requirements
 
-- Node.js 20+ (Node.js 22 is used by CI and containers)
-- PostgreSQL 14+; alternatively Docker with Compose
+- Node.js 22.23.5 and pnpm 10.34.9. The root `.node-version` and `packageManager` field record the pins.
+- PostgreSQL 16 or Docker with the Compose plugin. Local backup and restore drills use PostgreSQL client tools.
+- Enable the pnpm shim with `corepack enable` if using Corepack. Use `pnpm.cmd` on Windows if PowerShell blocks `pnpm.ps1`.
 
 ## Local setup
 
-1. Copy `.env.example` to `.env`. Configure `DATABASE_URL`, a random `JWT_SECRET` of at least 32 bytes, and a unique bootstrap administrator password with at least six characters, including an uppercase and a lowercase letter. Never commit `.env`.
-2. Create the database and user specified by `DATABASE_URL`. If you use Docker Desktop on Windows, open it and wait for the Docker engine to start. For the provided PostgreSQL container, set a strong URL-safe `POSTGRES_PASSWORD` in `.env`, use the same password in `DATABASE_URL`, and run:
+1. Copy `.env.example` to `.env`. On Linux use `cp .env.example .env`. In PowerShell use `Copy-Item .env.example .env`. Set `DATABASE_URL`, a random `JWT_SECRET` of at least 32 bytes, and a unique bootstrap administrator password with at least six characters, including an uppercase and a lowercase letter. Keep these values in your local `.env`.
+2. For Compose PostgreSQL, set a URL-safe `POSTGRES_PASSWORD` in `.env`, use the same password in `DATABASE_URL`, then run `docker compose up -d db` and `docker compose ps db`. Wait for PostgreSQL to become healthy. If Docker Desktop is still starting, retry after its engine is ready.
+3. From the repository root, run the following. Use the migration and seed commands only against an approved local synthetic database.
 
-   ```powershell
-   docker compose up -d db
-   docker compose ps db
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm db:generate
+   pnpm db:validate
+   pnpm db:deploy
+   pnpm db:seed
+   pnpm dev
    ```
 
-   Wait for the database container to show as healthy before applying migrations. If Docker reports that it cannot reach the engine, wait for Docker Desktop to finish starting and retry.
-3. Install dependencies and initialize the database:
+4. Open the [clinic workspace](http://localhost:3000) and check [API readiness](http://localhost:3001/api/v1/health/ready). Sign in with the configured bootstrap administrator. Seeding creates a missing administrator and preserves existing passwords.
 
-   ```powershell
-   npm.cmd install
-   npm.cmd run db:generate --workspace @cms/api
-   npm.cmd run db:deploy --workspace @cms/api
-   npm.cmd run db:seed --workspace @cms/api
-   ```
+Run `pnpm --filter @cms/web dev` or `pnpm --filter @cms/api dev` to start one application. Run `pnpm exec turbo run build --filter=@cms/web` or `pnpm exec turbo run build --filter=@cms/api` for individual builds.
 
-4. Start both applications:
-
-   ```powershell
-   npm.cmd run dev
-   ```
-
-5. Open the [clinic workspace](http://localhost:3000) and check [API readiness](http://localhost:3001/api/v1/health/ready). The readiness endpoint should return `{"status":"ready"}`. Sign in using `CMS_BOOTSTRAP_ADMIN_EMAIL` and `CMS_BOOTSTRAP_ADMIN_PASSWORD` from `.env`.
-
-Seeding creates a missing administrator without changing an existing account's password. Use staff administration to create departmental accounts. To provision a patient portal account, choose the PATIENT role and link the patient record. The same sign-in page opens the patient portal for those accounts.
-
-Use `npm` in shells where it runs directly; `npm.cmd` also works when Windows PowerShell blocks `npm.ps1`.
-
-### Windows seed workaround
-
-If the seed command fails with `uv_os_get_passwd returned ENOMEM` and you're using Node.js 24, run the same seed script directly from the repository root:
-
-```powershell
-Push-Location apps/api
-try {
-   node .\prisma\seed.ts
-} finally {
-   Pop-Location
-}
-```
+The API and Compose read backend settings from the root environment. Keep database, JWT, administrator, SMTP and M-Pesa credentials server-side. For direct Next.js development, set `NEXT_PUBLIC_API_URL` in your shell or in `apps/web/.env.local` using the web template. The default is `http://localhost:3001`. Rebuild after changing this browser-visible variable for a production build. Leave provider credentials empty for normal synthetic development.
 
 ## Containers
 
-After configuring `.env` including `POSTGRES_PASSWORD`, run:
-
-```powershell
-docker compose up --build -d
-```
-
-Compose waits for PostgreSQL, applies migrations, seeds the administrator, then starts the API and web application. Data persists in the `cms_database` volume. Ports bind to localhost. The browser API address is embedded at build time through `NEXT_PUBLIC_API_URL`; rebuild the web image after changing it. These containers are a local deployment configuration; public hosting requires HTTPS, correct origins and secure secret management. The production session cookie requires HTTPS.
+With a local synthetic environment configured, run `docker compose up --build -d`. Compose waits for PostgreSQL, applies migrations and seeds the administrator before starting the API. Data persists in the existing `cms_database` volume and published ports bind to loopback. `docker compose ps` reports API readiness. Compose embeds `NEXT_PUBLIC_API_URL` in the web image at build time. The production session cookie requires HTTPS. The Compose file is intended for local verification and development.
 
 ## API
 
@@ -154,26 +135,37 @@ Visit, patient and stock selectors query the database with pagination. Departmen
 
 ## Validation
 
-```powershell
-npm.cmd run typecheck
-npm.cmd test
-npm.cmd run build
+| Command             | Purpose                                                              |
+| ------------------- | -------------------------------------------------------------------- |
+| `pnpm lint`         | Application ESLint checks                                            |
+| `pnpm format`       | Apply the repository formatting policy                               |
+| `pnpm format:check` | Check repository formatting                                          |
+| `pnpm typecheck`    | Check application TypeScript                                         |
+| `pnpm test`         | Run safe unit, service and access parity tests                       |
+| `pnpm build`        | Produce both application builds                                      |
+| `pnpm check`        | Run the safe workspace validation gate                               |
+| `pnpm db:generate`  | Generate the API Prisma client                                       |
+| `pnpm db:validate`  | Validate the Prisma schema                                           |
+| `pnpm db:migrate`   | Create or apply development migrations on an approved local database |
+| `pnpm db:deploy`    | Apply existing migrations to the configured approved database        |
+| `pnpm db:seed`      | Run the existing seed against the configured approved database       |
+
+Turbo uses a local build cache. API tasks generate the Prisma client before compilation or tests that need it. Database changes and external-state tests run outside the cache. Use `pnpm exec turbo run build --filter=@cms/api` or `pnpm exec turbo run typecheck --filter=@cms/api` for filtered API checks. For direct `pnpm --filter @cms/api build` or `pnpm --filter @cms/api typecheck` in a clean checkout, run `pnpm db:generate` first.
+
+For PostgreSQL integration tests, use an approved disposable `DATABASE_URL` whose database name ends in `_test`. Apply migrations against that database and explicitly opt in with `CMS_TEST_DATABASE=true`:
+
+```sh
+export CMS_TEST_DATABASE=true
+pnpm db:deploy
+pnpm test:integration
+pnpm test:integration:full
 ```
 
-Service tests cover role checks, payments, dispensing, stock adjustments, closed visits, final results and concurrent workflow changes. To run the PostgreSQL integration workflow, point `DATABASE_URL` at a disposable database whose name ends in `_test`, apply migrations, then run:
+In PowerShell use `$env:CMS_TEST_DATABASE = 'true'` before the pnpm commands. The full suite covers HTTP authorization, amendments, payment reversals and concurrent bed assignment. CI runs integration and access verification in separate jobs with separate disposable PostgreSQL databases.
 
-```powershell
-$env:CMS_TEST_DATABASE = 'true'
-npm.cmd run test:integration --workspace @cms/api
-```
+With a local API connected to the same approved disposable `_test` database and `CMS_TEST_DATABASE=true`, `pnpm verify:access` creates and removes temporary records while checking administrator, receptionist and clinician access and existing sessions after role changes.
 
-With the local API running, `npm.cmd run verify:access --workspace @cms/api` checks administrator, receptionist and all three clinician roles over HTTP using temporary accounts and patient records, then removes those records. It also verifies that role changes apply to existing sessions.
-
-The integration test creates its own identified records and removes those records afterward. CI provisions PostgreSQL, applies migrations, runs both test suites and builds both applications.
-
-`npm.cmd run test:integration:full --workspace @cms/api` also covers HTTP authorization, amendments, payment reversals, and concurrent bed assignment. It requires a disposable PostgreSQL database ending in `_test` and `CMS_TEST_DATABASE=true`.
-
-Create and inspect backups with PostgreSQL client tools: `node scripts/database-backup.cjs backup`, then `node scripts/database-backup.cjs verify <dump-file>`. Restore drills require `DATABASE_URL` to point to a disposable `_test` database and the exact database name as the final confirmation argument: `node scripts/database-backup.cjs restore-test <dump-file> <database_name_test>`.
+Create and inspect backups with PostgreSQL client tools using `node scripts/database-backup.cjs backup` and `node scripts/database-backup.cjs verify <dump-file>`. Restore drills require `DATABASE_URL` to point to a disposable `_test` database. Run `node scripts/database-backup.cjs restore-test <dump-file> <database_name_test>` with the exact database name as confirmation.
 
 ## M-Pesa sandbox
 
@@ -182,3 +174,5 @@ Consultation STK Push uses Safaricom’s Daraja sandbox. Configure the `MPESA_*`
 ## Integration and release limits
 
 Billing supports manual M-Pesa and bank receipt records. The consultation STK Push integration uses Daraja sandbox only. Patient accounts must be provisioned by a clinic administrator; public signup is disabled. Automatic bank reconciliation, clinician scheduling/capacity allocation and external clinical terminology integration are not implemented. Care entries do not implement prescribing decision support or diagnostic interpretation. Database backups, production monitoring, privacy/compliance review and clinical acceptance testing must be configured for an actual deployment. This implementation has not been approved for live medical use.
+
+Phase 1 preserves the existing application authorization policy. Known patient confidentiality and field-level authorization findings remain open, including SEC-01. Successful workspace and authorization verification does not constitute approval for live clinical use.

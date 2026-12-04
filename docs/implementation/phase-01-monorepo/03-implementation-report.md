@@ -1,0 +1,24 @@
+# Implementation report
+
+The workspace inventory remains `@cms/web`, `@cms/api` and `@cms/access`. The root coordinates tasks and owns the only active lockfile. Both applications declare the access package with `workspace:*`. Existing resolved direct application dependencies were retained from the npm import, and the root's npm-only concurrently helper was removed. The new packages are pinned orchestration and formatting tools, workspace-local ESLint dependencies and the access package's declaration compiler. Prisma engines and esbuild are the dependency lifecycle allowlist. Prisma generation runs explicitly with an offline config, while the existing migration configuration still reads the selected database URL.
+
+| Workstream               | Files and changes                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lead                     | Root package manifest, runtime pin, pnpm workspace and lock, Turbo graph, Git/editor/formatter configuration, format baseline and check, `AGENTS.md`, active roadmap and Phase 1 reports |
+| Frontend agent           | Web manifest, ESLint config, public environment template. Existing UI, routes, existing API client, request/cookie semantics and TypeScript configuration were preserved                 |
+| Backend and access agent | API manifest, lint and offline Prisma config, initialization command, access JSDoc and declarations, declaration compiler and parity checks                                              |
+| Operations agent         | Dockerfile, Compose, build-context ignores, CI checks, root environment example, developer README and database helper compatibility                                                      |
+
+Turbo hashes the access workspace through a transit task without compiling it. API build and type checks have an uncached Prisma generation dependency. Service tests run against compiled Nest output, and declaration checks compare emitted public types to the checked-in declarations. The web hash includes the public API URL and production dotenv inputs. Private backend runtime variables pass only to backend development. Remote caching is disabled. Database operations, provider-dependent verification and backup/restore are ordinary package scripts outside cacheable tasks.
+
+Docker installs from a frozen lockfile and uses filtered production dependency deployment. The API stage carries the generated Prisma client alongside the runtime dependency store. Compose retains initialization and PostgreSQL volume semantics, binds services to localhost, and checks API readiness. CI uses the same pins, pnpm store caching, safe local gates and disposable PostgreSQL integration. Neither configuration adds deployment automation.
+
+Existing audit findings remain active. See the [verification report](04-verification-report.md) for observed results, advisory comparison and limitations.
+
+## Compatibility fixes found during verification
+
+- The first lint run found three unused bindings in the web workspace. The employee component retains its public props while omitting the unused destructured prop. The operations state retains its stable value without binding the unused setter. The unused report import was removed. No role, render branch or route changed.
+- Node 22 exposes in-process test execution under `--experimental-test-isolation=none`. The API unit runner uses that flag to report each existing test, and integration scripts retain their separate database-backed execution.
+- Access verification reuses a policy-compliant synthetic password for its disposable employee. It now requires the same disposable database suffix and explicit opt-in as integration testing. Authentication policy and API routes were preserved.
+- Prettier recorded 75 original violations. Its gate retains exact line-ending-normalized fingerprints for 70 legacy files, including four touched for narrow compatibility fixes. New or changed unformatted source fails the gate. Keep cosmetic remediation in separate commits, format each affected file as practical, and remove its legacy entry.
+- ESLint produced eight web warnings. The web CLI flags these in output and gates the warning count at eight during migration. Three are existing image elements in `account.tsx`; five are React effect notices in `inpatient.tsx`, `operations.tsx`, `patient-flow-report.tsx`, `reports.tsx` and `record-picker.tsx`. Review rendering and cleanup semantics in Phase 6 before changing these behaviors. The backend gate requires zero warnings.
