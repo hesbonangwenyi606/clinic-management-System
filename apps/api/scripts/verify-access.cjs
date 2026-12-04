@@ -11,24 +11,20 @@ const db = new PrismaClient();
 const jwt = new JwtService({ secret: process.env.JWT_SECRET });
 const base = `http://localhost:${process.env.CMS_API_PORT || 3001}/api/v1`;
 const users = [];
-let patientId, visitId, stockItemId;
+let patientId, visitId, stockItemId, otherPatientId, bedId, attemptId;
 let checks = 0;
 async function request(actor, method, path, status, body) {
   const response = await fetch(base + path, {
     method,
     headers: {
-      Cookie: `cms_session=${actor.token}`,
+      ...(actor.token ? { Cookie: `cms_session=${actor.token}` } : {}),
       Origin: process.env.CMS_WEB_ORIGIN,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const result = await response.json();
-  assert.equal(
-    response.status,
-    status,
-    `${actor.role} ${method} ${path}: ${JSON.stringify(result)}`,
-  );
+  assert.equal(response.status, status, `${actor.role} ${method} ${path}`);
   checks++;
   return result;
 }
@@ -56,6 +52,474 @@ function visitRecords(visitId, stockItemId) {
       include: { payments: { orderBy, include: { reversal: true } } },
     }),
   ]);
+}
+
+// Independent field and marker expectations protect both direct and nested JSON.
+function assertConfidential(value, { keys, markers }, path = '$') {
+  if (typeof value === 'string') {
+    for (const marker of markers) {
+      assert.ok(
+        !value.includes(marker),
+        `Restricted fixture value returned at ${path}`,
+      );
+    }
+  } else if (value && typeof value === 'object') {
+    for (const [key, next] of Object.entries(value)) {
+      assert.ok(!keys.includes(key), `Unexpected field at ${path}.${key}`);
+      assertConfidential(next, { keys, markers }, `${path}.${key}`);
+    }
+  }
+}
+
+function assertKeys(record, expected) {
+  assert.deepEqual(Object.keys(record).sort(), [...expected].sort());
+}
+
+async function verifyConfidentiality({
+  admin,
+  clinicAdmin,
+  reception,
+  clinicians,
+  patient,
+  visit,
+  careFixtures,
+  resultFixture,
+  passwordHash,
+}) {
+  const marker = (field) => `SYNTHETIC-PRIVATE-${field}-${randomUUID()}`;
+  const allergy = marker('ALLERGY');
+  const alert = marker('ALERT');
+  const reason = marker('REASON');
+  const discharge = marker('DISCHARGE');
+  const amendment = marker('CARE-AMENDMENT');
+  const unrelated = 'PrivacyFixtureUnrelated';
+  const pending = marker('PENDING-LAB');
+  const restrictions = {
+    keys: [
+      'allergies',
+      'medicalAlerts',
+      'reason',
+      'note',
+      'summary',
+      'details',
+      'diagnosis',
+      'plan',
+      'result',
+      'instructions',
+      'dischargeSummary',
+      'amendments',
+      'admission',
+      'labOrders',
+      'prescriptions',
+      'careEntries',
+      'portalAccount',
+      'passwordHash',
+    ],
+    markers: [allergy, alert, reason, discharge, amendment, pending, unrelated],
+  };
+  await db.patient.update({
+    where: { id: patient.id },
+    data: { allergies: allergy, medicalAlerts: alert },
+  });
+  await db.visit.update({ where: { id: visit.id }, data: { reason } });
+  const event = await db.workflowEvent.create({
+    data: {
+      visitId: visit.id,
+      toStatus: 'DISCHARGED',
+      note: discharge,
+      changedById: admin.id,
+    },
+  });
+  const bed = await db.bed.create({
+    data: { ward: 'Synthetic', name: randomUUID() },
+  });
+  bedId = bed.id;
+  const admission = await db.admission.create({
+    data: {
+      visitId: visit.id,
+      bedId,
+      clinicianId: clinicians[0].id,
+      dischargedAt: new Date(),
+      dischargeSummary: discharge,
+      events: {
+        create: {
+          action: 'DISCHARGED',
+          details: discharge,
+          recordedBy: admin.id,
+        },
+      },
+    },
+  });
+  await db.recordAmendment.create({
+    data: {
+      careEntryId: careFixtures.CLINICAL.id,
+      text: amendment,
+      reason: amendment,
+      recordedBy: admin.id,
+    },
+  });
+  await db.labOrder.create({
+    data: { visitId: visit.id, testName: pending, requestedBy: admin.id },
+  });
+  const other = await request(reception, 'POST', '/patients', 201, {
+    firstName: unrelated,
+    lastName: 'Synthetic',
+    allergies: allergy,
+    medicalAlerts: alert,
+  });
+  otherPatientId = other.id;
+  assertConfidential(other, { ...restrictions, markers: [allergy, alert] });
+  assert.equal(
+    (await db.patient.findUniqueOrThrow({ where: { id: other.id } })).allergies,
+    allergy,
+  );
+
+  const attempt = await db.mpesaAttempt.create({
+    data: {
+      createdById: admin.id,
+      phone: '254700000000',
+      amount: 100,
+      pendingPatient: { firstName: unrelated },
+      tokenHash: randomUUID(),
+      callbackReceipt: 'SYNTHETIC-CALLBACK-EVIDENCE',
+      status: 'FAILED',
+    },
+  });
+  attemptId = attempt.id;
+  const attemptPath = `/mpesa/consultation/${attempt.id}`;
+  assert.deepEqual(await request(reception, 'GET', attemptPath, 200), {
+    status: 'FAILED',
+    message: null,
+  });
+  await request(clinicians[0], 'GET', attemptPath, 403);
+  await request({ role: 'UNAUTHENTICATED' }, 'GET', attemptPath, 401);
+  await request(reception, 'GET', '/mpesa/consultation/invalid', 400);
+  await request(reception, 'GET', `/mpesa/consultation/${randomUUID()}`, 400);
+
+  async function actor(role, data = {}) {
+    const account = await db.user.create({
+      data: {
+        email: `confidentiality-${randomUUID()}@example.test`,
+        passwordHash,
+        firstName: 'Confidentiality',
+        lastName: 'Check',
+        role,
+        ...data,
+      },
+    });
+    users.push(account);
+    return { role, token: jwt.sign({ sub: account.id }, { expiresIn: '5m' }) };
+  }
+
+  const directory = await request(
+    reception,
+    'GET',
+    `/patients?search=${patient.patientNumber}`,
+    200,
+  );
+  assertKeys(directory, ['items', 'page', 'pageSize', 'total']);
+  const listed = directory.items.find((item) => item.id === patient.id);
+  assert.ok(listed, 'Expected the synthetic patient in search results');
+  assertKeys(listed, [
+    'id',
+    'patientNumber',
+    'firstName',
+    'lastName',
+    'dateOfBirth',
+    'age',
+    'gender',
+    'phone',
+    'createdAt',
+  ]);
+  const detail = await request(
+    reception,
+    'GET',
+    `/patients/${patient.id}`,
+    200,
+  );
+  const patientAdministrationFields = [
+    'id',
+    'patientNumber',
+    'firstName',
+    'lastName',
+    'idNumber',
+    'dateOfBirth',
+    'age',
+    'gender',
+    'phone',
+    'email',
+    'address',
+    'emergencyContact',
+    'nextOfKin',
+    'patientAction',
+    'createdAt',
+    'updatedAt',
+    'archivedAt',
+  ];
+  const visitFields = ['id', 'visitNumber', 'type', 'status', 'arrivedAt'];
+  assertKeys(patient, patientAdministrationFields);
+  assertKeys(visit, [...visitFields, 'patient']);
+  assertKeys(visit.patient, ['patientNumber', 'firstName', 'lastName']);
+  assertKeys(detail, [...patientAdministrationFields, 'visits']);
+  assert.equal(detail.id, patient.id);
+  const patientVisit = detail.visits.find((item) => item.id === visit.id);
+  assert.ok(patientVisit);
+  assertKeys(patientVisit, [...visitFields, 'archivedAt']);
+  const update = await request(
+    reception,
+    'PATCH',
+    `/patients/${patient.id}`,
+    200,
+    { phone: '0700000001' },
+  );
+  assertKeys(update, patientAdministrationFields);
+  assert.equal(update.phone, '0700000001');
+  const originalSafety = await db.patient.findUniqueOrThrow({
+    where: { id: patient.id },
+  });
+  for (const fields of [
+    { allergies: null },
+    { medicalAlerts: 'Synthetic unwanted amendment' },
+  ]) {
+    await request(reception, 'PATCH', `/patients/${patient.id}`, 403, {
+      ...fields,
+      phone: '0700000002',
+    });
+  }
+  assert.deepEqual(
+    await db.patient.findUniqueOrThrow({ where: { id: patient.id } }),
+    originalSafety,
+  );
+  const correction = await request(
+    clinicAdmin,
+    'PATCH',
+    `/patients/${patient.id}`,
+    200,
+    {
+      medicalAlerts: 'Synthetic authorized correction',
+    },
+  );
+  assertKeys(correction, patientAdministrationFields);
+  assert.equal(
+    (await db.patient.findUniqueOrThrow({ where: { id: patient.id } }))
+      .medicalAlerts,
+    'Synthetic authorized correction',
+  );
+  await request(clinicAdmin, 'PATCH', `/patients/${patient.id}`, 200, {
+    medicalAlerts: alert,
+  });
+  const stored = await db.patient.findUniqueOrThrow({
+    where: { id: patient.id },
+  });
+  assert.equal(stored.allergies, allergy);
+  assert.equal(stored.medicalAlerts, alert);
+  const queue = await request(
+    reception,
+    'GET',
+    `/visits?search=${visit.visitNumber}`,
+    200,
+  );
+  const queued = queue.find((item) => item.id === visit.id);
+  assert.ok(queued);
+  assertKeys(queued, [...visitFields, 'patient']);
+  assertKeys(queued.patient, [
+    'id',
+    'patientNumber',
+    'firstName',
+    'lastName',
+    'phone',
+  ]);
+  const history = await request(
+    reception,
+    'GET',
+    `/visits/${visit.id}/history`,
+    200,
+  );
+  const dischargeTransition = history.find((item) => item.id === event.id);
+  assert.equal(dischargeTransition.toStatus, 'DISCHARGED');
+  assertKeys(dischargeTransition, [
+    'id',
+    'fromStatus',
+    'toStatus',
+    'changedAt',
+    'changedBy',
+  ]);
+  assertKeys(dischargeTransition.changedBy, ['firstName', 'lastName']);
+  const dashboard = await request(
+    reception,
+    'GET',
+    '/operations/dashboard',
+    200,
+  );
+  for (const value of [
+    patient,
+    visit,
+    directory,
+    detail,
+    update,
+    queue,
+    history,
+    dashboard,
+  ]) {
+    assertConfidential(value, restrictions);
+  }
+  await request(reception, 'GET', `/workflows/chart/${visit.id}`, 403);
+  for (const path of [
+    '/patients',
+    `/patients/${patient.id}`,
+    '/visits',
+    `/workflows/chart/${visit.id}`,
+    '/operations/portal',
+  ]) {
+    await request({ role: 'UNAUTHENTICATED' }, 'GET', path, 401);
+  }
+
+  const chartReaders = [admin, clinicAdmin, ...clinicians];
+  for (const reader of chartReaders) {
+    const chart = await request(
+      reader,
+      'GET',
+      `/workflows/chart/${visit.id}`,
+      200,
+    );
+    assert.equal(chart.patient.allergies, allergy);
+    assert.equal(chart.patient.medicalAlerts, alert);
+    assert.equal(chart.reason, reason);
+    assert.equal(chart.admission.dischargeSummary, discharge);
+    assert.ok(
+      chart.admission.events.some((item) => item.details === discharge),
+    );
+    assert.ok(chart.labOrders.some((lab) => lab.id === resultFixture.id));
+    assert.ok(
+      chart.careEntries.some(
+        (entry) =>
+          entry.id === careFixtures.CLINICAL.id &&
+          entry.amendments.some((item) => item.text === amendment),
+      ),
+    );
+    if (clinicians.includes(reader)) {
+      assert.ok(
+        chart.careEntries.every((entry) =>
+          expectedDepartments.includes(entry.department),
+        ),
+      );
+    }
+  }
+
+  const clinicalAdmissions = await request(
+    admin,
+    'GET',
+    '/workflows/admissions?status=DISCHARGED',
+    200,
+  );
+  const clinicalAdmission = clinicalAdmissions.find(
+    (row) => row.id === admission.id,
+  );
+  assert.equal(clinicalAdmission.dischargeSummary, discharge);
+  assert.ok(
+    clinicalAdmission.events.some((item) => item.details === discharge),
+  );
+
+  const departmentCases = [
+    ['ATTENDANT', '/operations/care?department=TRIAGE', 'TRIAGE'],
+    ['RECOVERY_NURSE', '/operations/care?department=RECOVERY', 'RECOVERY'],
+    ['CATERING_STAFF', '/operations/care?department=CATERING', 'CATERING'],
+    ['LAB_TECHNICIAN', '/operations/labs', null],
+    ['PHARMACIST', '/operations/prescriptions', null],
+    ['PROCUREMENT_OFFICER', '/operations/stock', null],
+    ['CASHIER', '/operations/invoices', null],
+    ['ACCOUNTANT', '/operations/invoices', null],
+  ];
+  for (const [role, path, department] of departmentCases) {
+    const staff = await actor(role);
+    const rows = await request(staff, 'GET', path, 200);
+    assert.ok(Array.isArray(rows) && rows.length > 0);
+    if (department) {
+      assert.ok(rows.some((row) => row.id === careFixtures[department].id));
+      assert.ok(rows.every((row) => row.department === department));
+    }
+    assertConfidential(rows, {
+      keys: ['allergies', 'medicalAlerts', 'dischargeSummary', 'passwordHash'],
+      markers: [allergy, alert, reason, discharge, amendment, unrelated],
+    });
+    await request(staff, 'GET', `/workflows/chart/${visit.id}`, 403);
+    if (role === 'RECOVERY_NURSE') {
+      const admissions = await request(
+        staff,
+        'GET',
+        '/workflows/admissions?status=DISCHARGED',
+        200,
+      );
+      assert.ok(admissions.some((row) => row.id === admission.id));
+      assertConfidential(admissions, restrictions);
+    }
+  }
+
+  const combined = await actor('RECEPTIONIST', {
+    additionalRoles: ['LAB_TECHNICIAN'],
+  });
+  const combinedPatient = await request(
+    combined,
+    'GET',
+    `/patients/${patient.id}`,
+    200,
+  );
+  assertConfidential(combinedPatient, restrictions);
+  const combinedLabs = await request(
+    combined,
+    'GET',
+    `/operations/labs?visitId=${visit.id}`,
+    200,
+  );
+  assert.ok(combinedLabs.some((lab) => lab.id === resultFixture.id));
+  await request(combined, 'GET', `/workflows/chart/${visit.id}`, 403);
+
+  const combinedClinician = await actor('RECEPTIONIST', {
+    additionalRoles: ['CLINICIAN_2'],
+  });
+  const combinedChart = await request(
+    combinedClinician,
+    'GET',
+    `/workflows/chart/${visit.id}`,
+    200,
+  );
+  assert.equal(combinedChart.patient.allergies, allergy);
+  assert.ok(
+    combinedChart.careEntries.every((entry) =>
+      expectedDepartments.includes(entry.department),
+    ),
+  );
+  await request(combinedClinician, 'GET', '/operations/invoices', 403);
+
+  const portalActor = await actor('PATIENT', { patientId: patient.id });
+  const portal = await request(portalActor, 'GET', '/operations/portal', 200);
+  assertKeys(portal, [
+    'patientNumber',
+    'firstName',
+    'lastName',
+    'allergies',
+    'medicalAlerts',
+    'appointments',
+    'visits',
+    'nextAppointment',
+  ]);
+  assert.equal(portal.patientNumber, patient.patientNumber);
+  const ownedVisit = portal.visits.find((item) => item.id === visit.id);
+  assert.ok(ownedVisit);
+  assert.ok(ownedVisit.labOrders.some((lab) => lab.id === resultFixture.id));
+  assertConfidential(portal, {
+    keys: [
+      'careEntries',
+      'dischargeSummary',
+      'auditLog',
+      'recordedBy',
+      'passwordHash',
+      'orderedBy',
+    ],
+    markers: [unrelated, discharge, amendment, pending],
+  });
+  await request(portalActor, 'GET', `/patients/${other.id}`, 403);
+  return portalActor;
 }
 
 async function main() {
@@ -620,6 +1084,20 @@ async function main() {
       );
     }
 
+    const baselineChecksBeforeConfidentiality = checks;
+    const portalActor = await verifyConfidentiality({
+      admin,
+      clinicAdmin,
+      reception,
+      clinicians,
+      patient,
+      visit,
+      careFixtures,
+      resultFixture,
+      passwordHash,
+    });
+    const confidentialityChecks = checks - baselineChecksBeforeConfidentiality;
+
     const archived = await request(
       clinicAdmin,
       'DELETE',
@@ -627,6 +1105,7 @@ async function main() {
       200,
     );
     assert.equal(archived.deleted, false);
+    await request(portalActor, 'GET', '/operations/portal', 401);
     assert.ok(
       (await db.patient.findUnique({ where: { id: patientId } })).archivedAt,
     );
@@ -683,13 +1162,17 @@ async function main() {
       lastName: 'Write',
     });
     console.log(
-      `${checks} live permission checks passed, including role changes on existing sessions.`,
+      `${checks} live permission checks passed (${checks - confidentialityChecks - 1} baseline, ${confidentialityChecks + 1} confidentiality), including role changes on existing sessions.`,
     );
   } finally {
     const ids = users.map((user) => user.id);
     if (ids.length)
       await db.$transaction(async (tx) => {
         if (visitId) {
+          await tx.admissionEvent.deleteMany({
+            where: { admission: { visitId } },
+          });
+          await tx.admission.deleteMany({ where: { visitId } });
           await tx.recordAmendment.deleteMany({
             where: {
               OR: [{ careEntry: { visitId } }, { labOrder: { visitId } }],
@@ -710,9 +1193,14 @@ async function main() {
           await tx.stockMovement.deleteMany({ where: { stockItemId } });
           await tx.stockItem.delete({ where: { id: stockItemId } });
         }
-        if (patientId) await tx.patient.delete({ where: { id: patientId } });
+        if (attemptId)
+          await tx.mpesaAttempt.delete({ where: { id: attemptId } });
+        if (bedId) await tx.bed.delete({ where: { id: bedId } });
         await tx.auditLog.deleteMany({ where: { userId: { in: ids } } });
         await tx.user.deleteMany({ where: { id: { in: ids } } });
+        await tx.patient.deleteMany({
+          where: { id: { in: [patientId, otherPatientId].filter(Boolean) } },
+        });
       });
     await db.$disconnect();
   }

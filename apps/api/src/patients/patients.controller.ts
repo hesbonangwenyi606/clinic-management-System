@@ -1,5 +1,16 @@
 import { ADMIN_ROLES, canPerform, rolesFor } from '@cms/access';
-import { Controller, Patch, Delete, Get, Header, Param, ParseUUIDPipe, Post, Query, Body } from '@nestjs/common';
+import {
+  Controller,
+  Patch,
+  Delete,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Body,
+} from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
@@ -31,32 +42,59 @@ export class PatientsController {
   @Get('reception-alerts')
   @Header('Cache-Control', 'no-store')
   @Roles(...(ADMIN_ROLES as UserRole[]))
-  receptionAlerts(@CurrentUser() user: AuthenticatedUser, @Query('after') after?: string,
-    @Query('afterId', new ParseUUIDPipe({optional:true})) afterId?: string) {
+  receptionAlerts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('after') after?: string,
+    @Query('afterId', new ParseUUIDPipe({ optional: true })) afterId?: string,
+  ) {
     return this.patients.receptionAlerts(user.sub, after, afterId);
   }
 
   @Get(':id')
   @Roles(...(rolesFor('patients.read') as UserRole[]))
-  get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.patients.get(id, user.sub, canPerform(assignedRoles(user), 'invoices.read'));
+  get(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const roles = assignedRoles(user);
+    const chart = canPerform(roles, 'visits.chart');
+    return this.patients.get(id, user.sub, {
+      payments: canPerform(roles, 'invoices.read'),
+      visitReason: chart,
+      medicalAlerts: chart && canPerform(roles, 'patients.update'),
+    });
   }
 
   @Post()
   @Roles(...(rolesFor('patients.create') as UserRole[]))
-  create(@Body() body: CreatePatientDto, @CurrentUser() user: AuthenticatedUser) {
+  create(
+    @Body() body: CreatePatientDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     return this.patients.create(body, user.sub);
   }
   @Patch(':id')
   @Roles(...(rolesFor('patients.update') as UserRole[]))
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdatePatientDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.patients.update(id, body, user.sub);
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdatePatientDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const roles = assignedRoles(user);
+    return this.patients.update(
+      id,
+      body,
+      user.sub,
+      canPerform(roles, 'visits.chart') && canPerform(roles, 'patients.update'),
+    );
   }
 
   @Delete(':id')
   @Roles(...(rolesFor('patients.delete') as UserRole[]))
-  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     return this.patients.remove(id, user.sub);
   }
-
 }

@@ -1,5 +1,15 @@
 import { rolesFor } from '@cms/access';
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
@@ -17,11 +27,13 @@ export class VisitsController {
   @Get()
   @Roles(...(rolesFor('visits.read') as UserRole[]))
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: ListQuery) {
-    return this.visits.list(query.status,assignedRoles(user),query);
+    return this.visits.list(query.status, assignedRoles(user), query);
   }
   @Get('summary')
   @Roles(...(rolesFor('visits.read') as UserRole[]))
-  summary() { return this.visits.summary(); }
+  summary() {
+    return this.visits.summary();
+  }
 
   @Post()
   @Roles(...(rolesFor('visits.create') as UserRole[]))
@@ -31,15 +43,31 @@ export class VisitsController {
 
   @Get(':id/history')
   @Roles(...(rolesFor('visits.history') as UserRole[]))
-  history(@Param('id', ParseUUIDPipe) id: string) { return this.visits.history(id); }
+  history(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.visits.history(id, assignedRoles(user));
+  }
 
   @Delete(':id')
   @Roles(...(rolesFor('visits.delete') as UserRole[]))
-  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) { return this.visits.remove(id,user.sub); }
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.visits.remove(id, user.sub);
+  }
 
   @Patch(':id')
   @Roles(...(rolesFor('visits.update') as UserRole[]))
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateVisitDto, @CurrentUser() user: AuthenticatedUser) { return this.visits.update(id,body,user.sub); }
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateVisitDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.visits.update(id, body, user.sub);
+  }
 
   @Post(':id/status')
   @Roles(...(rolesFor('visits.status') as UserRole[]))

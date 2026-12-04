@@ -115,6 +115,24 @@ test('workspace menus, modules and department access match the baseline', () => 
   );
 });
 
+test('charts require an assigned administrator or clinician role', () => {
+  const chartRoles = [
+    'SUPER_ADMIN',
+    'CLINIC_ADMIN',
+    'CLINICIAN_1',
+    'CLINICIAN_2',
+    'CLINICIAN_3',
+  ];
+  assert.deepEqual(access.rolesFor('visits.chart'), chartRoles);
+  for (const assigned of roleSets) {
+    const roles = Array.isArray(assigned) ? assigned : [assigned];
+    assert.equal(
+      access.canPerform(assigned, 'visits.chart'),
+      roles.some((role) => chartRoles.includes(role)),
+    );
+  }
+});
+
 test('visit transitions match the baseline for individual and combined roles', () => {
   assert.equal(
     digest(

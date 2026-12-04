@@ -73,6 +73,7 @@ const actions = {
   'visits.update': [],
   'visits.delete': [],
   'visits.history': ['RECEPTIONIST', ...workflowWriters],
+  'visits.chart': CLINICIAN_ROLES,
   'visits.status': workflowWriters,
   'care.read': [
     'ATTENDANT',
