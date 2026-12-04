@@ -1,5 +1,9 @@
 name: Validate CMS
 on: [push, pull_request]
+
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -14,19 +18,82 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U cms -d cms_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      DATABASE_URL: postgresql://cms:ci-password@localhost:5432/cms_test?schema=public
-      CMS_TEST_DATABASE: 'true'
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run db:generate --workspace @cms/api
-      - run: npm run db:deploy --workspace @cms/api
-      - run: npm run build
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run test:integration --workspace @cms/api
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          TURBO_TELEMETRY_DISABLED: '1'
+      - run: pnpm db:validate
+      - name: Run PostgreSQL integration tests
+        run: |
+          pnpm db:deploy
+          pnpm test:integration:full
+        env:
+          DATABASE_URL: postgresql://cms:ci-password@localhost:5432/cms_test?schema=public
+          CMS_TEST_DATABASE: 'true'
+
+  access-verification:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cms
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: cms_access_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cms -d cms_access_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://cms:ci-password@localhost:5432/cms_access_test?schema=public
+      CMS_TEST_DATABASE: 'true'
+      CMS_API_PORT: '3001'
+      CMS_WEB_ORIGIN: http://localhost:3000
+      NODE_ENV: test
+      TURBO_TELEMETRY_DISABLED: '1'
+      SMTP_HOST: ''
+      MPESA_ENVIRONMENT: sandbox
+      MPESA_CONSUMER_KEY: ''
+      MPESA_CONSUMER_SECRET: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:deploy
+      - run: pnpm exec turbo run build --filter=@cms/api
+      - name: Run live authorization verification
+        shell: bash
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 48)"
+          api_log="$(mktemp)"
+          (cd apps/api && exec node dist/main.js) >"$api_log" 2>&1 &
+          api_pid=$!
+          cleanup() {
+            status=$?
+            kill "$api_pid" 2>/dev/null || true
+            wait "$api_pid" 2>/dev/null || true
+            if [ "$status" -ne 0 ]; then tail -n 60 "$api_log"; fi
+            rm -f "$api_log"
+          }
+          trap cleanup EXIT
+
+          ready_url="http://localhost:${CMS_API_PORT}/api/v1/health/ready"
+          for attempt in {1..30}; do
+            if curl --fail --silent --max-time 2 "$ready_url" >/dev/null; then break; fi
+            kill -0 "$api_pid"
+            sleep 1
+          done
+          curl --fail --silent --show-error --max-time 2 "$ready_url" >/dev/null
+          pnpm verify:access
