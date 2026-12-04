@@ -6,7 +6,7 @@ Phase 1 migrates the existing single-clinic application in place. The npm worksp
 
 | Technology               | Version              |
 | ------------------------ | -------------------- |
-| Node.js                  | 22.23.5              |
+| Node.js                  | 24.19.0              |
 | pnpm                     | 10.34.9              |
 | Turborepo                | 2.11.13              |
 | Next.js                  | 15.5.29              |
@@ -61,6 +61,8 @@ The npm service baseline and the migrated service suite both ran 60 passing test
 
 Phase 1B resolved the verifier mismatch using the owner-approved department rules. The live verifier passed 180 HTTP checks on isolated PostgreSQL, including 27 for each clinician role. In each role case, the API returned the approved care records, denied CATERING and restricted writes, and left denied-mutation snapshots unchanged. The separate PostgreSQL integration suite passed both existing scenarios. The GitHub Actions access job was exercised locally, with hosted execution and native Windows still outstanding. See the [final remediation report](07-final-remediation-report.md).
 
-SEC-01, DEP-01 and all other outstanding production findings remain open. The owner-approved department matrix leaves patient-level scope and field-level projections for Phase 2. Phase 1 is locally complete and ready for that separately approved work. Phase 2 has not started.
+Phase 1C completed the rebase onto `d909a8f` and verified Node.js 24.19.0 on Linux. The root engine accepts `>=24.19.0 <25`. See the [runtime and Git closeout](08-runtime-compatibility-and-git-closeout.md) for current measurements and hosted CI status.
+
+SEC-01, DEP-01 and all other outstanding production findings remain open. The owner-approved department matrix leaves patient-level scope and field-level projections for Phase 2. Local evidence supports review of the runtime change. Integrated Phase 1 acceptance requires a passing hosted CI run on the reviewed commit. Phase 2 requires separate approval.
 
 **PHASE_01_COMPLETE**

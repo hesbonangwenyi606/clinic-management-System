@@ -4,7 +4,7 @@ Keep the current environment file and local database volume. Save or set aside a
 
 ## Linux
 
-Use your Node version manager to select 22.23.5 and use Corepack or the official pnpm installer to make pnpm 10.34.9 available. Check both pins before installing.
+Use your Node version manager to select the version in `.node-version` with `nvm use "$(cat .node-version)"` and use Corepack or the official pnpm installer to make pnpm 10.34.9 available. Check both pins before installing.
 
 ```bash
 node --version
@@ -18,7 +18,7 @@ pnpm check
 
 ## Windows PowerShell
 
-Select Node 22.23.5 with your Windows version manager. Enable Corepack or install the pinned pnpm version using the official installer. If PowerShell blocks the shim, invoke `pnpm.cmd`.
+Select the Node.js version in `.node-version` with your Windows version manager. Enable Corepack or install the pinned pnpm version using the official installer. If PowerShell blocks the shim, invoke `pnpm.cmd`.
 
 ```powershell
 node --version

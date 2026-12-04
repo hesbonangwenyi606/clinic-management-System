@@ -2,7 +2,7 @@
 
 Migrate the existing npm workspaces in place. pnpm's isolated linking and workspace protocol make declared dependencies and internal resolution explicit. Turbo schedules independent work concurrently, propagates dependency changes into task hashes and restores local build artifacts. The old sequential npm scripts required less tooling but lacked a task graph, and a new starter would introduce unrelated application and layout changes.
 
-Node 22.23.5 retains the supported Node 22 CI baseline with one exact version for local, CI and containers. Review the runtime pin when Node 22 approaches its April 2027 end of life. pnpm 10.34.9 supports frozen installs, reviewed dependency scripts and filtered runtime deployment. Turbo 2.11.13 is pinned at the root. This adds tooling and cache disk usage in exchange for reproducibility and isolated app build targets. Remote cache remains disabled.
+Phase 1 originally pinned Node.js 22.23.5. Phase 1C pins Node.js 24.19.0 in `.node-version` and the Docker base image. Both CI jobs read the version file. The private root enforces `>=24.19.0 <25` for workspace installs. See the [runtime closeout](08-runtime-compatibility-and-git-closeout.md) for compatibility evidence. pnpm 10.34.9 supports frozen installs, reviewed dependency scripts and filtered runtime deployment. Turbo 2.11.13 is pinned at the root. This adds tooling and cache disk usage in exchange for reproducibility and isolated app build targets. Remote cache remains disabled.
 
 ```mermaid
 flowchart LR

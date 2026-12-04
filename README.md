@@ -4,23 +4,23 @@ A local full-stack clinic workspace built with Next.js, NestJS, PostgreSQL and P
 
 ## Implemented modules
 
-| Module | Available workflows |
-| --- | --- |
-| Patient desk | Register/search patients, open outpatient/inpatient visits, update visit status and inspect workflow history |
-| Triage | Record temperature, blood pressure, pulse, weight, oxygen saturation and assessment notes |
-| Clinical records | Append visit assessments, diagnoses and treatment plans |
-| Inpatient | Manage beds and admissions, assign clinicians, transfer patients and discharge them with follow-up notes |
-| Laboratory | Request tests and record final results; finalized results cannot be overwritten |
-| Pharmacy | Prescribe a medicine batch and dispense once, with automatic stock deduction and usage history |
-| Inventory / procurement | Receive batches, record stock adjustments, track expiry dates and reorder levels |
-| Billing | Create visit charges and record partial/full payments in KES, with unique receipt references |
-| Recovery | Record nursing observations and recovery care |
-| Catering | Record meal orders, diets and restrictions |
-| Appointments | Book a future appointment and mark it attended or cancelled |
-| Patient portal | Clinic-provisioned patient login with access to their own visits, finalized results, prescriptions, appointments and balances |
-| Accounting | Record categorized expenses with unique references and view collections less expenses |
-| Administration | Create role-assigned staff accounts, deactivate accounts and inspect audit entries |
-| Reports | Patient/visit counts, recorded collections by method, outstanding balances, pending tests, appointments and low-stock/expiry alerts |
+| Module                  | Available workflows                                                                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Patient desk            | Register/search patients, open outpatient/inpatient visits, update visit status and inspect workflow history                        |
+| Triage                  | Record temperature, blood pressure, pulse, weight, oxygen saturation and assessment notes                                           |
+| Clinical records        | Append visit assessments, diagnoses and treatment plans                                                                             |
+| Inpatient               | Manage beds and admissions, assign clinicians, transfer patients and discharge them with follow-up notes                            |
+| Laboratory              | Request tests and record final results; finalized results cannot be overwritten                                                     |
+| Pharmacy                | Prescribe a medicine batch and dispense once, with automatic stock deduction and usage history                                      |
+| Inventory / procurement | Receive batches, record stock adjustments, track expiry dates and reorder levels                                                    |
+| Billing                 | Create visit charges and record partial/full payments in KES, with unique receipt references                                        |
+| Recovery                | Record nursing observations and recovery care                                                                                       |
+| Catering                | Record meal orders, diets and restrictions                                                                                          |
+| Appointments            | Book a future appointment and mark it attended or cancelled                                                                         |
+| Patient portal          | Clinic-provisioned patient login with access to their own visits, finalized results, prescriptions, appointments and balances       |
+| Accounting              | Record categorized expenses with unique references and view collections less expenses                                               |
+| Administration          | Create role-assigned staff accounts, deactivate accounts and inspect audit entries                                                  |
+| Reports                 | Patient/visit counts, recorded collections by method, outstanding balances, pending tests, appointments and low-stock/expiry alerts |
 
 Administrators and receptionists can open **View record** and select **Edit patient** to update patient details. Administrators can select **Delete patient** and confirm with the patient number. Patients linked to visits, appointments or a portal login are archived to preserve their history. Archiving disables portal access, edits, and new visits or appointments. The system permanently deletes unlinked patients and audits both actions.
 
@@ -76,7 +76,7 @@ Each application depends on the shared access package. The web application reach
 
 ## Requirements
 
-- Node.js 22.23.5 and pnpm 10.34.9. The root `.node-version` and `packageManager` field record the pins.
+- Node.js 24.19.0 is the reproducible pin in `.node-version`. The workspace accepts Node.js `>=24.19.0 <25` and requires pnpm 10.34.9.
 - PostgreSQL 16 or Docker with the Compose plugin. Local backup and restore drills use PostgreSQL client tools.
 - Enable the pnpm shim with `corepack enable` if using Corepack. Use `pnpm.cmd` on Windows if PowerShell blocks `pnpm.ps1`.
 
