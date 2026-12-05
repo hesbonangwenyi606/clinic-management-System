@@ -185,4 +185,6 @@ Consultation STK Push uses Safaricom’s Daraja sandbox. Configure the `MPESA_*`
 
 Billing supports manual M-Pesa and bank receipt records. The consultation STK Push integration uses Daraja sandbox only. Patient accounts must be provisioned by a clinic administrator; public signup is disabled. Automatic bank reconciliation, clinician scheduling/capacity allocation and external clinical terminology integration are not implemented. Care entries do not implement prescribing decision support or diagnostic interpretation. Database backups, production monitoring, privacy/compliance review and clinical acceptance testing must be configured for an actual deployment. This implementation has not been approved for live medical use.
 
+At registration, review possible name matches before continuing to consultation payment. Use another identifier when available. The warning is advisory. Use **Inpatient Care** to admit a visit and assign a bed.
+
 Phase 2 separates clinical chart access from administrative patient and visit access. Reception can still record patient-reported safety information during registration. Changing existing allergies or medical alerts requires both chart and patient-update permissions. Clinical and privacy acceptance, hosted validation and the remaining release gates apply before live use.
