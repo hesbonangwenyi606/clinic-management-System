@@ -93,11 +93,12 @@ export class PatientPortalService {
                   description: true,
                   amountCents: true,
                   payments: {
-                    where: { reversal: null },
                     select: {
                       amountCents: true,
                       method: true,
                       reference: true,
+                      createdAt: true,
+                      reversal: { select: { createdAt: true } },
                     },
                   },
                 },

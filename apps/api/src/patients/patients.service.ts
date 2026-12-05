@@ -6,7 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreatePatientDto } from './dto/create-patient.dto';
+import { createHash } from 'node:crypto';
+import {
+  CreatePatientDto,
+  UnpaidConsultationDto,
+} from './dto/create-patient.dto';
 import { Prisma } from '@prisma/client';
 import {
   handlePatientIdNumberConflict,
@@ -222,37 +226,135 @@ export class PatientsService {
     };
   }
 
-  async create(data: CreatePatientDto, userId: string) {
+  create(data: CreatePatientDto, userId: string) {
+    return this.prisma
+      .$transaction((tx) => this.createPatient(tx, data, userId))
+      .catch(handlePatientIdNumberConflict);
+  }
+
+  private async createPatient(
+    transaction: Prisma.TransactionClient,
+    data: CreatePatientDto,
+    userId: string,
+  ) {
     if (!data.firstName.trim() || !data.lastName.trim())
       throw new BadRequestException('Patient names cannot be blank.');
     if (data.dateOfBirth && new Date(data.dateOfBirth) > new Date())
       throw new BadRequestException('Date of birth cannot be in the future.');
-    return this.prisma
-      .$transaction(async (transaction) => {
-        const patient = await transaction.patient.create({
-          data: {
-            ...data,
-            idNumber: normalizePatientIdNumber(data.idNumber),
-            firstName: data.firstName.trim(),
-            lastName: data.lastName.trim(),
-            email: data.email?.trim().toLowerCase(),
-            dateOfBirth: data.dateOfBirth
-              ? new Date(data.dateOfBirth)
-              : undefined,
-          },
-          select: patientAdministrationSelect,
-        });
-        await transaction.auditLog.create({
-          data: {
-            userId,
-            action: 'PATIENT_CREATED',
-            entityType: 'Patient',
-            entityId: patient.id,
-          },
-        });
-        return patient;
-      })
-      .catch(handlePatientIdNumberConflict);
+    const patient = await transaction.patient.create({
+      data: {
+        ...data,
+        idNumber: normalizePatientIdNumber(data.idNumber),
+        firstName: data.firstName.trim(),
+        lastName: data.lastName.trim(),
+        email: data.email?.trim().toLowerCase(),
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
+      },
+      select: patientAdministrationSelect,
+    });
+    await transaction.auditLog.create({
+      data: {
+        userId,
+        action: 'PATIENT_CREATED',
+        entityType: 'Patient',
+        entityId: patient.id,
+      },
+    });
+    return patient;
+  }
+
+  async unpaidConsultation(
+    { operationId, ...data }: UnpaidConsultationDto,
+    userId: string,
+  ) {
+    const hash = createHash('sha256')
+      .update(
+        JSON.stringify(
+          Object.entries(data).sort(([a], [b]) => a.localeCompare(b)),
+        ),
+      )
+      .digest('hex');
+    const select = {
+      id: true,
+      visitNumber: true,
+      createdById: true,
+      intakeRequestHash: true,
+      patient: { select: { id: true, patientNumber: true } },
+    } satisfies Prisma.VisitSelect;
+    const project = ({
+      id,
+      visitNumber,
+      patient,
+    }: {
+      id: string;
+      visitNumber: string;
+      patient: { id: string; patientNumber: string };
+    }) => ({ id, visitNumber, patient });
+    const replay = async () => {
+      const existing = await this.prisma.visit.findUnique({
+        where: { id: operationId },
+        select,
+      });
+      if (!existing) return null;
+      if (
+        existing.createdById !== userId ||
+        existing.intakeRequestHash !== hash
+      )
+        throw new ConflictException(
+          'This registration operation was already used.',
+        );
+      return project(existing);
+    };
+    const existing = await replay();
+    if (existing) return existing;
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const patient = await this.createPatient(tx, data, userId);
+          const visit = await tx.visit.create({
+            data: {
+              id: operationId,
+              intakeRequestHash: hash,
+              patientId: patient.id,
+              type: 'OUTPATIENT',
+              reason: 'Consultation',
+              createdById: userId,
+              workflowEvents: {
+                create: {
+                  toStatus: 'REGISTERED',
+                  note: 'Consultation visit registered',
+                  changedById: userId,
+                },
+              },
+            },
+            select,
+          });
+          await tx.auditLog.create({
+            data: {
+              userId,
+              action: 'VISIT_CREATED',
+              entityType: 'Visit',
+              entityId: visit.id,
+            },
+          });
+          return project(visit);
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ['P2002', 'P2034'].includes(error.code)
+      ) {
+        const saved = await replay();
+        if (saved) return saved;
+        if (error.code === 'P2034')
+          throw new ConflictException(
+            'Registration changed concurrently. Retry the same request.',
+          );
+      }
+      return handlePatientIdNumberConflict(error);
+    }
   }
 
   async update(

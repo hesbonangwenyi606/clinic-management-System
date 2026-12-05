@@ -164,7 +164,7 @@ export class OperationalReportsService {
         async () =>
           (
             await this.db.payment.aggregate({
-              where: { createdAt: today, reversal: null },
+              where: { createdAt: today },
               _sum: { amountCents: true },
             })
           )._sum.amountCents ?? 0,
@@ -209,6 +209,7 @@ export class OperationalReportsService {
       visits,
       invoices,
       payments,
+      reversals,
       stock,
       labPending,
       appointments,
@@ -234,7 +235,11 @@ export class OperationalReportsService {
         this.db.payment.groupBy({
           by: ['method'],
           orderBy: { method: 'asc' },
-          where: { createdAt: dateRange, method, reversal: null },
+          where: { createdAt: dateRange, method },
+          _sum: { amountCents: true },
+        }),
+        this.db.payment.aggregate({
+          where: { method, reversal: { is: { createdAt: dateRange } } },
           _sum: { amountCents: true },
         }),
         this.db.stockItem.findMany({
@@ -288,6 +293,8 @@ export class OperationalReportsService {
       (sum, p) => sum + (p._sum?.amountCents ?? 0),
       0,
     );
+    const reversalCents = reversals._sum.amountCents ?? 0;
+    const expensesCents = expenses._sum.amountCents ?? 0;
     return {
       filters,
       generatedAt: new Date().toISOString(),
@@ -296,7 +303,11 @@ export class OperationalReportsService {
       visits,
       billedCents,
       collectedCents,
-      expensesCents: expenses._sum.amountCents ?? 0,
+      reversalCents,
+      netRecordedCents: collectedCents - reversalCents,
+      recordedNetLessExpensesCents:
+        collectedCents - reversalCents - expensesCents,
+      expensesCents,
       outstandingCents:
         (allInvoices._sum.amountCents ?? 0) -
         (allPayments._sum.amountCents ?? 0),

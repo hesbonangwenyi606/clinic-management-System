@@ -62,6 +62,7 @@ model RoleMenuDefault {
 }
 
 model User {
+  mpesaReviews MpesaReview[]
   expensesRecorded Expense[] @relation("Expense_recordedBy")
   appointmentsCreated Appointment[] @relation("Appointment_createdBy")
   paymentsRecorded Payment[] @relation("Payment_recordedBy")
@@ -155,6 +156,7 @@ model Patient {
 }
 
 model Visit {
+  intakeRequestHash String?
   id              String      @id @default(uuid()) @db.Uuid
   visitNumber     String      @unique @default(dbgenerated("('V-'::text || nextval('visit_number_seq'::regclass))"))
   legacyVisitNumber String?   @unique
@@ -291,12 +293,46 @@ model MpesaAttempt {
   amount Int
   tokenHash String @unique
   checkoutId String? @unique
+  operationId String? @db.Uuid
+  requestHash String?
+  reconciliationIssue String?
+  providerVerifiedAt DateTime?
+  exceptionReceipt String?
+  exceptionReceivedCents Int?
+  reviewedEvidenceId String? @unique @db.Uuid
+  reviewedEvidence MpesaReview? @relation("AppliedMpesaEvidence", fields: [reviewedEvidenceId], references: [id], onDelete: Restrict)
+  reviews MpesaReview[] @relation("MpesaAttemptReviews")
   callbackResultCode Int?
   callbackReceipt String?
   status String @default("INITIATING")
   message String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@unique([createdById, operationId])
+}
+
+model MpesaReview {
+  id String @id @default(uuid()) @db.Uuid
+  attemptId String? @db.Uuid
+  attempt MpesaAttempt? @relation("MpesaAttemptReviews", fields: [attemptId], references: [id], onDelete: Restrict)
+  appliedTo MpesaAttempt? @relation("AppliedMpesaEvidence")
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  patientId String? @db.Uuid
+  kind String
+  reason String
+  previousStatus String?
+  nextStatus String?
+  source String?
+  sourceReference String?
+  receipt String?
+  checkoutId String?
+  merchantId String?
+  receivedCents Int?
+  occurredAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([attemptId, createdAt])
+  @@index([actorId])
 }
 
 model Payment {

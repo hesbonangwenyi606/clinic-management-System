@@ -1,14 +1,30 @@
 import { Gender, PatientAction } from '@prisma/client';
-import { IsDateString, IsEmail, IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsUUID,
+  IsDateString,
+  IsEmail,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class CreatePatientDto {
   @IsString()
-  @Matches(/^\p{L}[\p{L}\p{M}]*$/u, { message: 'First name must contain letters only.' })
+  @Matches(/^\p{L}[\p{L}\p{M}]*$/u, {
+    message: 'First name must contain letters only.',
+  })
   @MaxLength(80)
   firstName!: string;
 
   @IsString()
-  @Matches(/^\p{L}[\p{L}\p{M}]*$/u, { message: 'Last name must contain letters only.' })
+  @Matches(/^\p{L}[\p{L}\p{M}]*$/u, {
+    message: 'Last name must contain letters only.',
+  })
   @MaxLength(80)
   lastName!: string;
 
@@ -49,7 +65,10 @@ export class CreatePatientDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^\+?[0-9]{7,13}$/, { message: 'Emergency contact must contain 7 to 13 digits, optionally starting with +.' })
+  @Matches(/^\+?[0-9]{7,13}$/, {
+    message:
+      'Emergency contact must contain 7 to 13 digits, optionally starting with +.',
+  })
   emergencyContact?: string;
 
   @IsOptional()
@@ -70,4 +89,9 @@ export class CreatePatientDto {
   @IsString()
   @MaxLength(2000)
   medicalAlerts?: string;
+}
+
+export class UnpaidConsultationDto extends CreatePatientDto {
+  @IsUUID('4')
+  operationId!: string;
 }

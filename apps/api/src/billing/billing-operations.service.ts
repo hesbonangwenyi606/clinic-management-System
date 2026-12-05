@@ -1,6 +1,7 @@
 import { rolesFor } from '@cms/access';
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -31,34 +32,85 @@ export class BillingOperationsService {
       });
     });
   }
-  payment(id: string, data: PaymentDto, user: AuthenticatedUser) {
+  async payment(id: string, data: PaymentDto, user: AuthenticatedUser) {
     allowOperation(user, 'invoices', rolesFor('invoices.payment'));
-    return this.audit.run(user, 'PAYMENT_RECORDED', async (tx) => {
-      const invoice = await tx.invoice.findUnique({
-        where: { id },
-        include: {
-          payments: { where: { reversal: null } },
-          mpesaAttempt: true,
-        },
-      });
-      if (!invoice) throw new NotFoundException('Invoice was not found.');
-      if (invoice.mpesaAttempt)
-        throw new BadRequestException(
-          'Consultation STK payments cannot be recorded manually. Reconcile the M-Pesa request first.',
+    const isMpesa = data.method === 'MPESA_RECORDED';
+    const reference = isMpesa
+      ? data.reference.trim().toUpperCase()
+      : data.reference.trim();
+    const existingPayment = async () => {
+      const select = {
+        ...paymentSelect,
+        recordedBy: true,
+        invoice: { select: { mpesaAttempt: { select: { id: true } } } },
+      } as const;
+      const existing = isMpesa
+        ? await this.db.payment.findFirst({
+            where: {
+              method: data.method,
+              reference: { equals: reference, mode: 'insensitive' },
+            },
+            select,
+          })
+        : await this.db.payment.findUnique({ where: { reference }, select });
+      if (!existing) return null;
+      if (
+        existing.invoice.mpesaAttempt ||
+        existing.invoiceId !== id ||
+        existing.amountCents !== data.amountCents ||
+        existing.method !== data.method ||
+        existing.recordedBy !== user.sub
+      ) {
+        throw new ConflictException(
+          'This payment reference is already in use.',
         );
-      const paid = invoice.payments.reduce((sum, p) => sum + p.amountCents, 0);
-      if (paid + data.amountCents > invoice.amountCents)
-        throw new BadRequestException('Payment exceeds outstanding balance.');
-      return tx.payment.create({
-        data: {
-          ...data,
-          reference: data.reference.trim(),
-          invoiceId: id,
-          recordedBy: user.sub,
-        },
-        select: paymentSelect,
+      }
+      const {
+        invoice: _invoice,
+        recordedBy: _recordedBy,
+        ...payment
+      } = existing;
+      return payment;
+    };
+    const existing = await existingPayment();
+    if (existing) return existing;
+    try {
+      return await this.audit.run(user, 'PAYMENT_RECORDED', async (tx) => {
+        const invoice = await tx.invoice.findUnique({
+          where: { id },
+          include: {
+            payments: { where: { reversal: null } },
+            mpesaAttempt: true,
+          },
+        });
+        if (!invoice) throw new NotFoundException('Invoice was not found.');
+        if (invoice.mpesaAttempt)
+          throw new BadRequestException(
+            'Consultation STK payments cannot be recorded manually. Reconcile the M-Pesa request first.',
+          );
+        const paid = invoice.payments.reduce(
+          (sum, p) => sum + p.amountCents,
+          0,
+        );
+        if (paid + data.amountCents > invoice.amountCents)
+          throw new ConflictException('Payment exceeds outstanding balance.');
+        return tx.payment.create({
+          data: {
+            ...data,
+            reference,
+            invoiceId: id,
+            recordedBy: user.sub,
+          },
+          select: paymentSelect,
+        });
       });
-    });
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        const existing = await existingPayment();
+        if (existing) return existing;
+      }
+      throw error;
+    }
   }
   expense(data: ExpenseDto, user: AuthenticatedUser) {
     allowOperation(user, 'expenses');
