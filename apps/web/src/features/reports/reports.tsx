@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { LoadingState } from '../../components/motion';
 import { api } from '../../lib/api';
 import PatientFlowReport from './patient-flow-report';
+import PaymentReconciliation from './payment-reconciliation';
 
 type Filters = {
   from: string;
@@ -26,6 +27,9 @@ type Report = {
   patientsServed: number;
   billedCents: number;
   collectedCents: number;
+  reversalCents: number;
+  netRecordedCents: number;
+  recordedNetLessExpensesCents: number;
   expensesCents: number;
   outstandingCents: number;
   labPending: number;
@@ -97,10 +101,12 @@ function exportReport(report: Report) {
     ['Patients served', report.patientsServed],
     ['Billed KES', report.billedCents / 100],
     ['Recorded collections KES', report.collectedCents / 100],
+    ['Internal payment corrections KES', report.reversalCents / 100],
+    ['Net recorded collections KES', report.netRecordedCents / 100],
     ['Expenses KES', report.expensesCents / 100],
     [
-      'Collections less expenses KES',
-      (report.collectedCents - report.expensesCents) / 100,
+      'Net recorded collections less expenses KES',
+      report.recordedNetLessExpensesCents / 100,
     ],
     ['Outstanding all dates and methods KES', report.outstandingCents / 100],
     ['Pending lab tests requested in period', report.labPending],
@@ -221,10 +227,12 @@ export default function Reports({
         ['Patients served', report.patientsServed],
         ['Billed', money(report.billedCents)],
         ['Recorded collections', money(report.collectedCents)],
+        ['Internal payment corrections', money(report.reversalCents)],
+        ['Net recorded collections', money(report.netRecordedCents)],
         ['Expenses', money(report.expensesCents)],
         [
-          'Collections less expenses',
-          money(report.collectedCents - report.expensesCents),
+          'Net recorded collections less expenses',
+          money(report.recordedNetLessExpensesCents),
         ],
         ['Outstanding · all dates & methods', money(report.outstandingCents)],
         ['Pending tests requested in period', report.labPending],
@@ -244,6 +252,7 @@ export default function Reports({
         </button>
       </div>
       <PatientFlowReport active={active} />
+      <PaymentReconciliation />
       <form onSubmit={apply} className="panel report-filters">
         <div className="report-presets">
           <span>Quick period</span>

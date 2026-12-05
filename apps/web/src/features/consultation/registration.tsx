@@ -30,7 +30,31 @@ const paymentStatuses = new Map([
     'PENDING',
     { label: 'Pending', description: 'Awaiting payment confirmation' },
   ],
-  ['AWAITING_RECEIPT', { label: 'Paid', description: 'Successfully paid' }],
+  [
+    'AWAITING_RECEIPT',
+    {
+      label: 'Pending posting',
+      description: 'Provider confirmed. Waiting for receipt.',
+    },
+  ],
+  [
+    'VERIFIED_PENDING_POSTING',
+    {
+      label: 'Pending posting',
+      description: 'Provider confirmed. Registration is pending.',
+    },
+  ],
+  [
+    'INITIATING',
+    { label: 'Pending', description: 'The clinic is recording the prompt.' },
+  ],
+  [
+    'RECONCILIATION_REQUIRED',
+    {
+      label: 'Review required',
+      description: 'Accounting needs to review this payment.',
+    },
+  ],
   ['CONFIRMED', { label: 'Paid', description: 'Successfully paid' }],
   [
     'CANCELLED',
@@ -50,12 +74,23 @@ const paymentStatuses = new Map([
   ],
 ]);
 
+function isPollingStatus(status?: string) {
+  return [
+    'INITIATING',
+    'PENDING',
+    'AWAITING_RECEIPT',
+    'VERIFIED_PENDING_POSTING',
+  ].includes(status ?? '');
+}
+
 export default function ConsultationRegistration({
   onConfirmed,
+  account,
   visible,
 }: {
-  visible: boolean;
   onConfirmed: () => Promise<void>;
+  account: string;
+  visible: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -83,20 +118,49 @@ export default function ConsultationRegistration({
     status?: string;
     message?: string;
     dismissed?: boolean;
-    retryAfter?: number;
   } | null>(null);
-  const autoRetried = useRef(false);
+  const promptOperation = useRef<{ payload: string; id: string } | null>(null);
   const sendingConsultation = useRef(false);
 
-  const pendingAttemptId =
-    consultation?.status === 'PENDING' ||
-    consultation?.status === 'AWAITING_RECEIPT'
-      ? consultation.attemptId
-      : undefined;
+  const storageKey = `cms:consultation-attempt:${account}`;
+  useEffect(() => {
+    try {
+      const attemptId = sessionStorage.getItem(storageKey);
+      if (attemptId && /^[a-f0-9-]{36}$/i.test(attemptId)) {
+        setConsultation(
+          (current) =>
+            current ?? {
+              attemptId,
+              status: 'PENDING',
+              patient: {},
+              patientName: 'Pending registration',
+              amount: 0,
+              phone: '',
+            },
+        );
+      }
+    } catch {
+      // Finance can recover the attempt when browser storage is unavailable.
+    }
+  }, [storageKey]);
+  const rememberAttempt = useCallback(
+    (attemptId?: string) => {
+      try {
+        if (attemptId) sessionStorage.setItem(storageKey, attemptId);
+        else sessionStorage.removeItem(storageKey);
+      } catch {
+        // This is a convenience for the active tab.
+      }
+    },
+    [storageKey],
+  );
+
+  const pendingAttemptId = isPollingStatus(consultation?.status)
+    ? consultation?.attemptId
+    : undefined;
   const registrationForm = useRef<HTMLFormElement>(null);
   const paymentConfirmed = consultation?.status === 'CONFIRMED';
-  const paymentPaid =
-    paymentConfirmed || consultation?.status === 'AWAITING_RECEIPT';
+  const paymentPaid = paymentConfirmed;
   const showPaymentSuccess = paymentPaid && !consultation?.dismissed;
   const closeConsultation = useCallback(() => {
     if (paymentPaid) setNotice('Successfully paid.');
@@ -127,18 +191,19 @@ export default function ConsultationRegistration({
         setConsultation((current) => {
           if (
             current?.attemptId !== pendingAttemptId ||
-            !['PENDING', 'AWAITING_RECEIPT'].includes(current.status ?? '')
+            !isPollingStatus(current.status)
           )
             return current;
           if (current.dismissed && result.status === 'CONFIRMED') return null;
           return { ...current, ...result };
         });
+        if (['CONFIRMED', 'CANCELLED', 'FAILED'].includes(result.status))
+          rememberAttempt();
         if (result.status === 'CONFIRMED') {
           await onConfirmed();
           return;
         }
-        if (result.status !== 'PENDING' && result.status !== 'AWAITING_RECEIPT')
-          return;
+        if (!isPollingStatus(result.status)) return;
       } catch {
         // A temporary connection failure does not determine payment status.
       }
@@ -149,25 +214,36 @@ export default function ConsultationRegistration({
       active = false;
       if (timer) clearTimeout(timer);
     };
-  }, [pendingAttemptId, onConfirmed]);
+  }, [pendingAttemptId, onConfirmed, rememberAttempt]);
 
   const paymentCanRetry =
     consultation?.status === 'CANCELLED' || consultation?.status === 'FAILED';
+  const cashOperation = useRef<{ payload: string; id: string } | null>(null);
+  const [cashPending, setCashPending] = useState(false);
+  const canResumeRequest =
+    consultation?.status === 'UNKNOWN' &&
+    !consultation.attemptId &&
+    !!promptOperation.current;
   const canSendConsultation =
     !!consultation &&
     !busy &&
-    (!consultation.status || paymentCanRetry) &&
+    !cashPending &&
+    (!consultation.status || paymentCanRetry || canResumeRequest) &&
     Number.isInteger(consultation.amount) &&
     consultation.amount >= 1 &&
     consultation.amount <= 150000 &&
-    /^(0|254)[17][0-9]{8}$/.test(consultation.phone);
+    /^(0|\+?254)[17][0-9]{8}$/.test(consultation.phone);
 
   const sendConsultation = useCallback(async () => {
     if (!consultation || !canSendConsultation || sendingConsultation.current)
       return;
     const { patient, phone, amount } = consultation;
     sendingConsultation.current = true;
-    const retryAfter = Date.now() + 60_000;
+    const payload = JSON.stringify({ patient, phone, amount });
+    if (paymentCanRetry || promptOperation.current?.payload !== payload) {
+      promptOperation.current = { payload, id: crypto.randomUUID() };
+    }
+    const operationId = promptOperation.current.id;
     setBusy(true);
     setError('');
     try {
@@ -177,8 +253,12 @@ export default function ConsultationRegistration({
         message?: string;
       }>('/mpesa/consultation', {
         method: 'POST',
-        body: JSON.stringify({ patient: { ...patient, phone }, phone, amount }),
+        body: JSON.stringify({ patient, phone, amount, operationId }),
       });
+      if (!['CONFIRMED', 'CANCELLED', 'FAILED'].includes(attempt.status))
+        rememberAttempt(attempt.id);
+      else rememberAttempt();
+      if (attempt.status === 'CONFIRMED') await onConfirmed();
       setConsultation((current) =>
         current === consultation
           ? {
@@ -186,7 +266,6 @@ export default function ConsultationRegistration({
               attemptId: attempt.id,
               status: attempt.status,
               message: attempt.message,
-              retryAfter: attempt.status === 'PENDING' ? retryAfter : undefined,
             }
           : current,
       );
@@ -218,28 +297,13 @@ export default function ConsultationRegistration({
       sendingConsultation.current = false;
       setBusy(false);
     }
-  }, [consultation, canSendConsultation]);
-
-  useEffect(() => {
-    const retryAfter = consultation?.retryAfter;
-    if (
-      !visible ||
-      !canSendConsultation ||
-      consultation?.status !== 'FAILED' ||
-      !retryAfter ||
-      autoRetried.current
-    )
-      return;
-    const timer = setTimeout(
-      () => {
-        if (sendingConsultation.current || autoRetried.current) return;
-        autoRetried.current = true;
-        void sendConsultation();
-      },
-      Math.max(0, retryAfter - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [consultation, canSendConsultation, sendConsultation, visible]);
+  }, [
+    consultation,
+    canSendConsultation,
+    paymentCanRetry,
+    onConfirmed,
+    rememberAttempt,
+  ]);
 
   async function openConsultation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -309,19 +373,69 @@ export default function ConsultationRegistration({
       }
     }
     clearReview();
-    autoRetried.current = false;
+    const fee = await api<{ amount: number | null }>(
+      '/mpesa/consultation-fee',
+    ).catch(() => ({ amount: null }));
+    promptOperation.current = null;
     setConsultation({
       patient,
       patientName: `${patient.firstName} ${patient.lastName}`.trim(),
       phone: '',
-      amount: 0,
+      amount: fee.amount ?? 0,
     });
   }
 
+  async function registerUnpaid() {
+    if (
+      !consultation ||
+      consultation.status ||
+      busy ||
+      sendingConsultation.current
+    )
+      return;
+    sendingConsultation.current = true;
+    setBusy(true);
+    setError('');
+    const payload = JSON.stringify(consultation.patient);
+    if (cashOperation.current?.payload !== payload) {
+      cashOperation.current = { payload, id: crypto.randomUUID() };
+    }
+    setCashPending(true);
+    try {
+      const visit = await api<{ visitNumber: string }>(
+        '/patients/unpaid-consultation',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...consultation.patient,
+            operationId: cashOperation.current.id,
+          }),
+        },
+      );
+      setConsultation(null);
+      registrationForm.current?.reset();
+      cashOperation.current = null;
+      setCashPending(false);
+      setNotice(
+        `Visit ${visit.visitNumber} registered. Send the patient to billing when appropriate.`,
+      );
+      await onConfirmed();
+    } catch (error) {
+      if (error instanceof ApiError && [400, 403].includes(error.status))
+        setCashPending(false);
+      setError(
+        error instanceof Error
+          ? error.message
+          : 'Registration could not be confirmed. Retry the same registration.',
+      );
+    } finally {
+      sendingConsultation.current = false;
+      setBusy(false);
+    }
+  }
+
   const paymentFieldsLocked =
-    busy ||
-    consultation?.status === 'AWAITING_RECEIPT' ||
-    consultation?.status === 'CONFIRMED';
+    busy || (!!consultation?.status && !paymentCanRetry);
   const paymentStatus = consultation?.status
     ? (paymentStatuses.get(consultation.status) ??
       paymentStatuses.get('UNKNOWN'))
@@ -516,25 +630,19 @@ export default function ConsultationRegistration({
                         type="text"
                         inputMode="numeric"
                         aria-label="Consultation amount in KES"
-                        placeholder="Enter amount"
+                        placeholder="Unavailable"
                         pattern="[0-9]+"
                         value={consultation.amount || ''}
+                        readOnly
                         disabled={paymentFieldsLocked}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
-                          if (/^[0-9]{0,6}$/.test(value))
-                            setConsultation(
-                              (current) =>
-                                current && {
-                                  ...current,
-                                  amount: Number(value),
-                                },
-                            );
-                        }}
                       />
                     </span>
                   </label>
-                  <small>Full amount required</small>
+                  <small>
+                    {consultation.amount
+                      ? 'Full amount required'
+                      : 'Consultation fee is unavailable.'}
+                  </small>
                 </div>
                 <label className="collect-phone">
                   <span>
@@ -551,7 +659,7 @@ export default function ConsultationRegistration({
                     disabled={paymentFieldsLocked}
                     onChange={(event) => {
                       const phone = event.currentTarget.value.replace(
-                        /[^0-9]/g,
+                        /(?!^)\+|[^+0-9]/g,
                         '',
                       );
                       setConsultation(
@@ -560,9 +668,11 @@ export default function ConsultationRegistration({
                     }}
                     pattern="[0-9]{8,30}"
                   />
-                  {(!consultation.status || paymentCanRetry) &&
+                  {(!consultation.status ||
+                    paymentCanRetry ||
+                    canResumeRequest) &&
                     consultation.phone &&
-                    !/^(0|254)[17][0-9]{8}$/.test(consultation.phone) && (
+                    !/^(0|\+?254)[17][0-9]{8}$/.test(consultation.phone) && (
                       <small>
                         Enter a Kenyan M-Pesa number such as 0712345678 or
                         254712345678 to send the prompt.
@@ -593,13 +703,6 @@ export default function ConsultationRegistration({
                       </p>
                     ) : (
                       consultation.message && <p>{consultation.message}</p>
-                    )}
-                    {consultation.status === 'PENDING' && (
-                      <p>
-                        Edits apply to the next prompt. After one minute, the
-                        app can retry once if M-Pesa confirms this prompt
-                        failed.
-                      </p>
                     )}
                   </>
                 )}
@@ -633,9 +736,30 @@ export default function ConsultationRegistration({
                     <span aria-hidden="true">⟳</span>
                     {busy && paymentCanRetry ? 'Sending…' : 'Retry'}
                   </button>
+                  {!consultation.status && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void registerUnpaid()}
+                    >
+                      {cashPending
+                        ? 'Retry unpaid registration'
+                        : 'Register without payment'}
+                    </button>
+                  )}
+                  {canResumeRequest && (
+                    <button
+                      type="button"
+                      disabled={!canSendConsultation}
+                      onClick={sendConsultation}
+                    >
+                      Resume payment request
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="collect-cancel"
+                    disabled={cashPending}
                     onClick={closeConsultation}
                   >
                     <span aria-hidden="true">×</span>Cancel

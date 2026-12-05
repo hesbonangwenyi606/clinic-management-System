@@ -40,7 +40,13 @@ type PortalData = {
       id: string;
       description: string;
       amountCents: number;
-      payments: { amountCents: number; method: string; reference: string }[];
+      payments: {
+        amountCents: number;
+        method: string;
+        reference: string;
+        createdAt: string;
+        reversal: { createdAt: string } | null;
+      }[];
     }[];
   }[];
 };
@@ -218,12 +224,15 @@ export default function Portal({
                           {i.description} · {money(i.amountCents)} · balance{' '}
                           {money(
                             i.amountCents -
-                              i.payments.reduce((n, p) => n + p.amountCents, 0),
+                              i.payments
+                                .filter((payment) => !payment.reversal)
+                                .reduce((n, p) => n + p.amountCents, 0),
                           )}
                         </p>
                         {i.payments.map((p, index) => (
                           <p key={index}>
                             Receipt {p.reference} · {money(p.amountCents)} ·{' '}
+                            {p.reversal ? 'Payment record corrected · ' : ''}
                             {p.method.replaceAll('_', ' ')}
                           </p>
                         ))}

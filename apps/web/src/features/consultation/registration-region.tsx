@@ -45,6 +45,8 @@ export function ConsultationRegion({
       {host &&
         createPortal(
           <ConsultationRegistration
+            key={account}
+            account={account}
             visible={!!slot}
             onConfirmed={invalidate}
           />,

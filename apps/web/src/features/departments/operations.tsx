@@ -24,6 +24,19 @@ import {
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { allowedStatuses, departmentQuery, departmentStatus } from './filters';
+function parseKes(value: unknown) {
+  const parts = /^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(String(value));
+  const cents = parts
+    ? Number(parts[1]) * 100 + Number((parts[2] ?? '').padEnd(2, '0'))
+    : 0;
+  if (cents < 1 || cents > 1_000_000_000) {
+    throw new Error(
+      'Enter a positive KES amount up to 10,000,000 with at most two decimal places.',
+    );
+  }
+  return cents;
+}
+
 type Person = {
   id: string;
   patientNumber: string;
@@ -390,7 +403,13 @@ export default function Operations({
     new FormData(form).forEach((v, k) => {
       if (v !== '') data[k] = v;
     });
-    await save(path, transform ? transform(data) : data, () => form.reset());
+    try {
+      await save(path, transform ? transform(data) : data, () => form.reset());
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : 'Check the entered values.',
+      );
+    }
   }
   async function save(
     path: string,
@@ -422,21 +441,25 @@ export default function Operations({
   if (!mod) return <p>No additional modules are assigned to your role.</p>;
   const create = (data: Record<string, unknown>) => {
     for (const field of mod.fields)
-      if (field.type === 'number' && data[field.name] !== undefined)
+      if (
+        field.type === 'number' &&
+        field.name !== 'amount' &&
+        data[field.name] !== undefined
+      )
         data[field.name] = Number(data[field.name]);
     if (mod.area === 'care') {
       const { visitId, summary, ...details } = data;
       return { visitId, summary, department: mod.key.toUpperCase(), details };
     }
     if (data.amount !== undefined) {
-      data.amountCents = Math.round(Number(data.amount) * 100);
+      data.amountCents = parseKes(data.amount);
       delete data.amount;
     }
     if (data.expiresAt)
       data.expiresAt = new Date(String(data.expiresAt)).toISOString();
     if (data.incurredAt)
       data.incurredAt = new Date(
-        String(data.incurredAt) + 'T00:00:00',
+        String(data.incurredAt) + 'T00:00:00+03:00',
       ).toISOString();
     if (data.scheduledAt)
       data.scheduledAt = new Date(String(data.scheduledAt)).toISOString();
@@ -1000,11 +1023,10 @@ export default function Operations({
                             'ACCOUNTANT',
                           ]) && (
                             <details>
-                              <summary>Reverse incorrect receipt</summary>
+                              <summary>Correct recorded payment</summary>
                               <p>
-                                This reverses the ledger entry and restores the
-                                invoice balance. Confirm any actual money return
-                                separately.
+                                This correction reopens the balance. Any refund
+                                is handled separately.
                               </p>
                               <form
                                 className="inline-form"
@@ -1045,7 +1067,7 @@ export default function Operations({
                               e,
                               `invoices/${row.id}/payments`,
                               (d) => ({
-                                amountCents: Math.round(Number(d.amount) * 100),
+                                amountCents: parseKes(d.amount),
                                 method: d.method,
                                 reference: d.reference,
                               }),
