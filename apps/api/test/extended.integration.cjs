@@ -8,7 +8,7 @@ const { NestFactory } = require('@nestjs/core');
 const { configureApp } = require('../dist/app.setup');
 const { AppModule } = require('../dist/app.module');
 const { WorkflowsService } = require('../dist/workflows/workflows.service');
-const { OperationsService } = require('../dist/operations/operations.service');
+const { operationsFixture } = require('./operations-fixture.cjs');
 const { VisitsService } = require('../dist/visits/visits.service');
 const { PatientsService } = require('../dist/patients/patients.service');
 
@@ -20,10 +20,10 @@ test('HTTP authorization, amendments, reversals and concurrent bed admission', a
   const origin =
     process.env.CMS_WEB_ORIGIN?.split(',')[0].trim() ?? 'http://localhost:3000';
   const db = new PrismaClient(),
-    ops = new OperationsService(db),
+    ops = operationsFixture(db),
     visits = new VisitsService(db),
     patients = new PatientsService(db),
-    flows = new WorkflowsService(db, ops);
+    flows = new WorkflowsService(db, ops.audit);
   let app, admin, support;
   const patientIds = [],
     bedIds = [];

@@ -15,7 +15,8 @@ import {
   visitTransitionsFor,
 } from '@cms/access';
 import { PrismaService } from '../prisma/prisma.service';
-import { OperationsService } from '../operations/operations.service';
+import { AuditedTransaction } from '../prisma/audited-transaction.service';
+import { openVisit } from '../visits/open-visit';
 import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { ListQuery, pagination } from '../common/pagination';
 import {
@@ -29,9 +30,9 @@ import {
   amendmentSelect,
   careEntrySelect,
   labOrderSelect,
-  paymentReversalSelect,
-  prescriptionSelect,
-} from '../operations/operations.projections';
+} from '../care/encounter-care.projections';
+import { paymentReversalSelect } from '../billing/billing-operations.projections';
+import { prescriptionSelect } from '../inventory/medication-stock.projections';
 import {
   patientIdentitySelect,
   visitSummarySelect,
@@ -66,7 +67,7 @@ const amendments = {
 export class WorkflowsService {
   constructor(
     private readonly db: PrismaService,
-    private readonly operations: OperationsService,
+    private readonly audit: AuditedTransaction,
   ) {}
   private clinical(user: AuthenticatedUser) {
     if (!hasAnyRole(assignedRoles(user), clinicalRoles))
@@ -98,7 +99,7 @@ export class WorkflowsService {
   bed(data: BedDto, user: AuthenticatedUser) {
     if (!hasAnyRole(assignedRoles(user), ADMIN_ROLES))
       throw new ForbiddenException('Administrator access is required.');
-    return this.operations.transaction(user, 'BED_CREATED', (tx) =>
+    return this.audit.run(user, 'BED_CREATED', (tx) =>
       tx.bed.create({ data, select: bedSelect }),
     );
   }
@@ -163,166 +164,152 @@ export class WorkflowsService {
   }
   admit(data: AdmitDto, user: AuthenticatedUser) {
     this.clinical(user);
-    return this.operations.transaction(
-      user,
-      'ADMISSION_CREATED',
-      async (tx) => {
-        const visit = await this.operations.openVisit(tx, data.visitId);
-        if (
-          !visitTransitionsFor(assignedRoles(user), visit.status).includes(
-            'ADMITTED',
-          ) &&
-          visit.status !== 'ADMITTED'
-        )
-          throw new BadRequestException(
-            'Visit cannot be admitted in its current state.',
-          );
-        const patient = await tx.patient.findUnique({
-          where: { id: visit.patientId },
-          select: { archivedAt: true },
-        });
-        if (!patient || patient.archivedAt)
-          throw new BadRequestException('Patient is archived.');
-        if (
-          await tx.admission.findFirst({
-            where: {
-              dischargedAt: null,
-              visit: { patientId: visit.patientId },
-            },
-          })
-        )
-          throw new ConflictException(
-            'Patient already has an active admission.',
-          );
-        await this.availableBed(tx, data.bedId);
-        const clinician = await tx.user.findUnique({
-          where: { id: data.clinicianId },
-        });
-        if (
-          !clinician?.active ||
-          !hasAnyRole(assignedRoles(clinician), clinicalRoles)
-        )
-          throw new BadRequestException('Select an active clinician.');
-        const record = await tx.admission.create({
-          data: {
-            visitId: data.visitId,
-            bedId: data.bedId,
-            clinicianId: data.clinicianId,
-            events: {
-              create: {
-                action: 'ADMITTED',
-                details: data.reason,
-                recordedBy: user.sub,
-              },
+    return this.audit.run(user, 'ADMISSION_CREATED', async (tx) => {
+      const visit = await openVisit(tx, data.visitId);
+      if (
+        !visitTransitionsFor(assignedRoles(user), visit.status).includes(
+          'ADMITTED',
+        ) &&
+        visit.status !== 'ADMITTED'
+      )
+        throw new BadRequestException(
+          'Visit cannot be admitted in its current state.',
+        );
+      const patient = await tx.patient.findUnique({
+        where: { id: visit.patientId },
+        select: { archivedAt: true },
+      });
+      if (!patient || patient.archivedAt)
+        throw new BadRequestException('Patient is archived.');
+      if (
+        await tx.admission.findFirst({
+          where: {
+            dischargedAt: null,
+            visit: { patientId: visit.patientId },
+          },
+        })
+      )
+        throw new ConflictException('Patient already has an active admission.');
+      await this.availableBed(tx, data.bedId);
+      const clinician = await tx.user.findUnique({
+        where: { id: data.clinicianId },
+      });
+      if (
+        !clinician?.active ||
+        !hasAnyRole(assignedRoles(clinician), clinicalRoles)
+      )
+        throw new BadRequestException('Select an active clinician.');
+      const record = await tx.admission.create({
+        data: {
+          visitId: data.visitId,
+          bedId: data.bedId,
+          clinicianId: data.clinicianId,
+          events: {
+            create: {
+              action: 'ADMITTED',
+              details: data.reason,
+              recordedBy: user.sub,
             },
           },
-          select: admissionSelect,
-        });
-        await tx.visit.update({
-          where: { id: visit.id },
-          data: {
-            type: 'INPATIENT',
-            status: 'ADMITTED',
-            currentDepartment: 'RECOVERY',
-          },
-        });
-        await tx.workflowEvent.create({
-          data: {
-            visitId: visit.id,
-            fromStatus: visit.status,
-            toStatus: 'ADMITTED',
-            note: data.reason,
-            changedById: user.sub,
-          },
-        });
-        return record;
-      },
-    );
+        },
+        select: admissionSelect,
+      });
+      await tx.visit.update({
+        where: { id: visit.id },
+        data: {
+          type: 'INPATIENT',
+          status: 'ADMITTED',
+          currentDepartment: 'RECOVERY',
+        },
+      });
+      await tx.workflowEvent.create({
+        data: {
+          visitId: visit.id,
+          fromStatus: visit.status,
+          toStatus: 'ADMITTED',
+          note: data.reason,
+          changedById: user.sub,
+        },
+      });
+      return record;
+    });
   }
   transfer(id: string, data: TransferDto, user: AuthenticatedUser) {
     if (!hasAnyRole(assignedRoles(user), [...clinicalRoles, 'RECOVERY_NURSE']))
       throw new ForbiddenException();
-    return this.operations.transaction(
-      user,
-      'ADMISSION_TRANSFERRED',
-      async (tx) => {
-        const admission = await tx.admission.findUnique({
-          where: { id },
-          include: { bed: true },
-        });
-        if (!admission) throw new NotFoundException('Admission was not found.');
-        if (admission.dischargedAt)
-          throw new ConflictException('Admission is closed.');
-        await this.operations.openVisit(tx, admission.visitId);
-        const bed = await this.availableBed(tx, data.bedId);
-        await tx.admissionEvent.create({
-          data: {
-            admissionId: id,
-            action: 'TRANSFERRED',
-            details: `${admission.bed.ward}/${admission.bed.name} to ${bed.ward}/${bed.name}: ${data.reason}`,
-            recordedBy: user.sub,
-          },
-        });
-        return tx.admission.update({
-          where: { id },
-          data: { bedId: bed.id },
-          select: admissionSelect,
-        });
-      },
-    );
+    return this.audit.run(user, 'ADMISSION_TRANSFERRED', async (tx) => {
+      const admission = await tx.admission.findUnique({
+        where: { id },
+        include: { bed: true },
+      });
+      if (!admission) throw new NotFoundException('Admission was not found.');
+      if (admission.dischargedAt)
+        throw new ConflictException('Admission is closed.');
+      await openVisit(tx, admission.visitId);
+      const bed = await this.availableBed(tx, data.bedId);
+      await tx.admissionEvent.create({
+        data: {
+          admissionId: id,
+          action: 'TRANSFERRED',
+          details: `${admission.bed.ward}/${admission.bed.name} to ${bed.ward}/${bed.name}: ${data.reason}`,
+          recordedBy: user.sub,
+        },
+      });
+      return tx.admission.update({
+        where: { id },
+        data: { bedId: bed.id },
+        select: admissionSelect,
+      });
+    });
   }
   discharge(id: string, data: DischargeDto, user: AuthenticatedUser) {
     this.clinical(user);
-    return this.operations.transaction(
-      user,
-      'ADMISSION_DISCHARGED',
-      async (tx) => {
-        const admission = await tx.admission.findUnique({
-          where: { id },
-          include: { visit: true },
-        });
-        if (!admission) throw new NotFoundException('Admission was not found.');
-        if (admission.visit.archivedAt)
-          throw new ConflictException(
-            'Resolve the archived visit before discharging this admission.',
-          );
-        if (admission.dischargedAt)
-          throw new ConflictException('Admission is closed.');
-        if (
-          !visitTransitionsFor(
-            assignedRoles(user),
-            admission.visit.status,
-          ).includes('DISCHARGED')
-        )
-          throw new BadRequestException('Visit cannot be discharged.');
-        await tx.visit.update({
-          where: { id: admission.visitId },
-          data: { status: 'DISCHARGED', currentDepartment: null },
-        });
-        await tx.workflowEvent.create({
-          data: {
-            visitId: admission.visitId,
-            fromStatus: admission.visit.status,
-            toStatus: 'DISCHARGED',
-            note: data.summary,
-            changedById: user.sub,
-          },
-        });
-        await tx.admissionEvent.create({
-          data: {
-            admissionId: id,
-            action: 'DISCHARGED',
-            details: data.summary,
-            recordedBy: user.sub,
-          },
-        });
-        return tx.admission.update({
-          where: { id },
-          data: { dischargedAt: new Date(), dischargeSummary: data.summary },
-          select: admissionSelect,
-        });
-      },
-    );
+    return this.audit.run(user, 'ADMISSION_DISCHARGED', async (tx) => {
+      const admission = await tx.admission.findUnique({
+        where: { id },
+        include: { visit: true },
+      });
+      if (!admission) throw new NotFoundException('Admission was not found.');
+      if (admission.visit.archivedAt)
+        throw new ConflictException(
+          'Resolve the archived visit before discharging this admission.',
+        );
+      if (admission.dischargedAt)
+        throw new ConflictException('Admission is closed.');
+      if (
+        !visitTransitionsFor(
+          assignedRoles(user),
+          admission.visit.status,
+        ).includes('DISCHARGED')
+      )
+        throw new BadRequestException('Visit cannot be discharged.');
+      await tx.visit.update({
+        where: { id: admission.visitId },
+        data: { status: 'DISCHARGED', currentDepartment: null },
+      });
+      await tx.workflowEvent.create({
+        data: {
+          visitId: admission.visitId,
+          fromStatus: admission.visit.status,
+          toStatus: 'DISCHARGED',
+          note: data.summary,
+          changedById: user.sub,
+        },
+      });
+      await tx.admissionEvent.create({
+        data: {
+          admissionId: id,
+          action: 'DISCHARGED',
+          details: data.summary,
+          recordedBy: user.sub,
+        },
+      });
+      return tx.admission.update({
+        where: { id },
+        data: { dischargedAt: new Date(), dischargeSummary: data.summary },
+        select: admissionSelect,
+      });
+    });
   }
   amend(
     kind: 'care' | 'labs',
@@ -330,7 +317,7 @@ export class WorkflowsService {
     data: AmendmentDto,
     user: AuthenticatedUser,
   ) {
-    return this.operations.transaction(
+    return this.audit.run(
       user,
       kind === 'care' ? 'CARE_AMENDED' : 'LAB_AMENDED',
       async (tx) => {
@@ -370,7 +357,7 @@ export class WorkflowsService {
   reverse(id: string, reason: string, user: AuthenticatedUser) {
     if (!hasAnyRole(assignedRoles(user), [...ADMIN_ROLES, 'ACCOUNTANT']))
       throw new ForbiddenException('Accounting approval is required.');
-    return this.operations.transaction(user, 'PAYMENT_REVERSED', async (tx) => {
+    return this.audit.run(user, 'PAYMENT_REVERSED', async (tx) => {
       const payment = await tx.payment.findUnique({
         where: { id },
         include: { reversal: true },
@@ -387,7 +374,7 @@ export class WorkflowsService {
   chart(id: string, user: AuthenticatedUser) {
     const roles = assignedRoles(user);
     if (!canPerform(roles, 'visits.chart')) throw new ForbiddenException();
-    return this.operations.transaction(user, 'CHART_VIEWED', async (tx) => {
+    return this.audit.run(user, 'CHART_VIEWED', async (tx) => {
       const record = await tx.visit.findUnique({
         where: { id },
         select: {

@@ -2,17 +2,17 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
-const { OperationsService } = require('../dist/operations/operations.service');
+const { operationsFixture } = require('./operations-fixture.cjs');
 const { VisitsService } = require('../dist/visits/visits.service');
 const { WorkflowsService } = require('../dist/workflows/workflows.service');
 const { PatientsService } = require('../dist/patients/patients.service');
 
 function services(db) {
-  const operations = new OperationsService(db);
+  const operations = operationsFixture(db);
   return {
     operations,
     visits: new VisitsService(db),
-    workflows: new WorkflowsService(db, operations),
+    workflows: new WorkflowsService(db, operations.audit),
   };
 }
 

@@ -13,3 +13,10 @@ export const patientIdentitySelect = {
   firstName: true,
   lastName: true,
 } satisfies Prisma.PatientSelect;
+
+export const operationalVisitSelect = {
+  id: true,
+  visitNumber: true,
+  status: true,
+  patient: { select: patientIdentitySelect },
+} satisfies Prisma.VisitSelect;

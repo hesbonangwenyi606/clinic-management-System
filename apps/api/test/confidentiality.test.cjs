@@ -141,8 +141,7 @@ test('chart permission is enforced before entering the database transaction', as
   const service = new WorkflowsService(
     {},
     {
-      transaction: () =>
-        assert.fail('Unauthorized chart reads must bypass the query'),
+      run: () => assert.fail('Unauthorized chart reads must bypass the query'),
     },
   );
   await assert.rejects(

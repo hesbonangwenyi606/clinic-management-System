@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { WorkflowsService } = require('../dist/workflows/workflows.service');
-const { OperationsService } = require('../dist/operations/operations.service');
+const { operationsFixture } = require('./operations-fixture.cjs');
 const { VisitsService } = require('../dist/visits/visits.service');
 const { visitTransitionsFor } = require('@cms/access');
 const actor = (role = 'SUPER_ADMIN') => ({ sub: 'actor', role });
@@ -9,8 +9,8 @@ function workflows(tx = {}) {
   const audits = [];
   tx.auditLog = { create: async ({ data }) => audits.push(data) };
   const db = { $transaction: async (work) => work(tx) };
-  const ops = new OperationsService(db);
-  return { service: new WorkflowsService(db, ops), ops, audits };
+  const ops = operationsFixture(db);
+  return { service: new WorkflowsService(db, ops.audit), ops, audits };
 }
 
 test('nonclinical departments cannot admit, complete or discharge patients', async () => {
@@ -95,7 +95,7 @@ test('archived patients cannot receive or reactivate portal accounts', async () 
 test('department restriction is applied before pagination and cannot be bypassed', async () => {
   let args;
   const db = { careEntry: { findMany: async (q) => ((args = q), []) } };
-  const ops = new OperationsService(db);
+  const ops = operationsFixture(db);
   await ops.list('care', actor('CLINICIAN_1'), {
     department: 'TRIAGE',
     page: '3',

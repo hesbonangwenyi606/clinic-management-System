@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
-const { OperationsService } = require('../dist/operations/operations.service');
+const { operationsFixture } = require('./operations-fixture.cjs');
 const { PatientsService } = require('../dist/patients/patients.service');
 const { VisitsService } = require('../dist/visits/visits.service');
 
@@ -18,7 +18,7 @@ test('PostgreSQL patient-to-discharge workflow, rollback and concurrent payments
     'Integration tests require a database name ending in _test.',
   );
   const db = new PrismaClient();
-  const ops = new OperationsService(db);
+  const ops = operationsFixture(db);
   const patients = new PatientsService(db);
   const visits = new VisitsService(db);
   let actor, patient, visit, stock;

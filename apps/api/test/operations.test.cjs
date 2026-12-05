@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { OperationsService } = require('../dist/operations/operations.service');
+const { operationsFixture } = require('./operations-fixture.cjs');
 const { VisitsService } = require('../dist/visits/visits.service');
 const user = (role = 'SUPER_ADMIN') => ({ sub: 'actor', role });
 function service(tx = {}) {
@@ -10,7 +10,7 @@ function service(tx = {}) {
     create: async ({ data }) => audits.push(data),
   };
   return {
-    service: new OperationsService({ $transaction: async (fn) => fn(tx) }),
+    service: operationsFixture({ $transaction: async (fn) => fn(tx) }),
     audits,
   };
 }
@@ -46,7 +46,7 @@ test('dashboard returns only the staff member’s authorized work counters', asy
       },
     },
   };
-  const svc = new OperationsService(db);
+  const svc = operationsFixture(db);
   assert.deepEqual((await svc.dashboard(user('RECEPTIONIST'))).metrics, [
     { key: 'visitsToday', menu: 'desk', value: 8 },
   ]);
@@ -271,7 +271,7 @@ test('reception alerts follow committed patient registrations and return only id
 test('patient portal resolves ownership from the signed-in account', async () => {
   let accountQuery, patientQuery, appointmentQuery;
   let available = true;
-  const s = new OperationsService({
+  const s = operationsFixture({
     user: {
       findUnique: async (q) => {
         accountQuery = q;
@@ -322,7 +322,7 @@ test('patient portal resolves ownership from the signed-in account', async () =>
 test('patient account provisioning requires an explicit valid patient link', async () => {
   const { plainToInstance } = require('class-transformer');
   const { validate } = require('class-validator');
-  const { StaffDto } = require('../dist/operations/operations.dto');
+  const { StaffDto } = require('../dist/employees/employees.dto');
   const fields = {
     firstName: 'Patient',
     lastName: 'User',
@@ -511,7 +511,7 @@ test('all three clinician roles have triage and inpatient care alongside their c
 });
 test('care reads are limited to the role departments on the server', async () => {
   let args;
-  const s = new OperationsService({
+  const s = operationsFixture({
     careEntry: {
       findMany: async (query) => {
         args = query;
@@ -803,7 +803,7 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
     $queryRaw: capture('served', [{ count: 2n }]),
     $transaction: async (queries) => Promise.all(queries),
   };
-  const result = await new OperationsService(db).reports(user(), {
+  const result = await operationsFixture(db).reports(user(), {
     from: '2026-11-16',
     to: '2026-11-16',
     status: 'COMPLETED',
@@ -836,13 +836,12 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
   assert.equal(call('stock').where, undefined);
   assert.equal(result.filters.timezone, 'Africa/Nairobi');
   await assert.rejects(
-    new OperationsService(db).reports(user('RECEPTIONIST'), {}),
+    operationsFixture(db).reports(user('RECEPTIONIST'), {}),
     { status: 403 },
   );
-  await assert.rejects(
-    new OperationsService(db).reports(user('CLINICIAN_1'), {}),
-    { status: 403 },
-  );
+  await assert.rejects(operationsFixture(db).reports(user('CLINICIAN_1'), {}), {
+    status: 403,
+  });
 });
 
 test('employee creation hashes passwords, returns no secret, and records the administrator', async () => {
@@ -1116,4 +1115,16 @@ test('patient editing clears optional fields and rejects archived records', asyn
     s.update('p', { firstName: 'Jane', lastName: 'Doe' }, 'admin'),
     { status: 400 },
   );
+});
+
+test('unsupported operations area names fail closed even when inherited by objects', async () => {
+  const service = operationsFixture({});
+  for (const area of ['constructor', '__proto__', 'toString']) {
+    await assert.rejects(async () => service.list(area, user('RECEPTIONIST')), {
+      status: 403,
+    });
+    await assert.rejects(async () => service.list(area, user()), {
+      status: 404,
+    });
+  }
 });

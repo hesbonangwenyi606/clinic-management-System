@@ -1,123 +1,31 @@
-import { Transform, Type } from 'class-transformer';
 import {
   STAFF_MENU_KEYS,
   STAFF_ROLES,
   WORKSPACE_DESTINATIONS,
 } from '@cms/access';
+import { Transform, Type } from 'class-transformer';
 import {
-  IsBoolean,
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
-  ValidateIf,
-  ValidateNested,
-  IsDateString,
+  IsBoolean,
   IsEmail,
   IsIn,
-  IsInt,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
-  Max,
   MaxLength,
-  Min,
   MinLength,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import {
-  PASSWORD_MIN_LENGTH,
   PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
 } from '../auth/password-policy';
 
-export class CareDto {
-  @IsUUID() visitId!: string;
-  @IsIn(['TRIAGE', 'CLINICAL', 'RECOVERY', 'CATERING']) department!: string;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(4000)
-  summary!: string;
-  @IsObject() details!: Record<string, string | number>;
-}
-export class LabDto {
-  @IsUUID() visitId!: string;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(200)
-  testName!: string;
-}
-export class ResultDto {
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(10000)
-  result!: string;
-}
-export class StockDto {
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(200)
-  name!: string;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100)
-  batch!: string;
-  @IsDateString() expiresAt!: string;
-  @IsInt() @Min(0) @Max(1000000) quantity!: number;
-  @IsInt() @Min(0) @Max(1000000) reorderLevel!: number;
-}
-export class MovementDto {
-  @IsInt() @Min(-1000000) @Max(1000000) quantity!: number;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(500)
-  reason!: string;
-}
-export class PrescriptionDto {
-  @IsUUID() visitId!: string;
-  @IsUUID() stockItemId!: string;
-  @IsInt() @Min(1) @Max(1000000) quantity!: number;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(2000)
-  instructions!: string;
-}
-export class InvoiceDto {
-  @IsUUID() visitId!: string;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(500)
-  description!: string;
-  @IsInt() @Min(1) @Max(1000000000) amountCents!: number;
-}
-export class PaymentDto {
-  @IsInt() @Min(1) @Max(1000000000) amountCents!: number;
-  @IsIn(['CASH', 'MPESA_RECORDED', 'BANK_RECORDED']) method!: string;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100)
-  reference!: string;
-}
-export class AppointmentDto {
-  @IsUUID() patientId!: string;
-  @IsDateString() scheduledAt!: string;
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @MinLength(1)
-  @MaxLength(1000)
-  reason!: string;
-}
-export class AppointmentStatusDto {
-  @IsIn(['ATTENDED', 'CANCELLED']) status!: string;
-}
 class EmployeeProfileFields {
   @IsOptional()
   @IsString()
@@ -212,15 +120,6 @@ export class StaffDto extends EmployeeProfileFields {
   role!: string;
 }
 
-export class ExpenseDto {
-  @IsString() @MinLength(1) @MaxLength(500) description!: string;
-  @IsIn(['SUPPLIES', 'SALARIES', 'UTILITIES', 'RENT', 'MAINTENANCE', 'OTHER'])
-  category!: string;
-  @IsInt() @Min(1) @Max(1000000000) amountCents!: number;
-  @IsString() @MinLength(1) @MaxLength(100) reference!: string;
-  @IsDateString() incurredAt!: string;
-}
-
 export class StaffRoleDto {
   @ValidateIf((data) => data.roles === undefined || data.role !== undefined)
   @IsIn(STAFF_ROLES)
@@ -252,6 +151,7 @@ export class UpdateEmployeeDto extends EmployeeProfileFields {
   @MaxLength(254)
   email!: string;
 }
+
 export class ResetEmployeePasswordDto {
   @IsOptional() @IsBoolean() assisted?: boolean;
   @IsOptional()

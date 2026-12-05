@@ -13,7 +13,7 @@ import { ADMIN_ROLES, CLINICIAN_ROLES, rolesFor } from '@cms/access';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser } from '../auth/auth.types';
 import { Roles } from '../auth/roles.decorator';
-import { OperationsModule } from '../operations/operations.module';
+import { AuditedTransactionModule } from '../prisma/audited-transaction.service';
 import { ListQuery } from '../common/pagination';
 import {
   AdmitDto,
@@ -102,7 +102,7 @@ class WorkflowsController {
   }
 }
 @Module({
-  imports: [OperationsModule],
+  imports: [AuditedTransactionModule],
   controllers: [WorkflowsController],
   providers: [WorkflowsService],
 })
