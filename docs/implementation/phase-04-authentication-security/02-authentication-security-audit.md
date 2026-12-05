@@ -1,0 +1,12 @@
+# Authentication security audit
+
+| Finding | Verified starting behavior                                                                                                | Disposition                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| SEC-03  | Six-character permanent policy plus case composition. Employee setup used six-digit credentials.                          | Confirmed. Passphrases, scrypt and invitation or explicit strong assisted setup.                                               |
+| SEC-04  | A password could establish an administrator session without a second factor.                                              | Confirmed. Privileged users require TOTP or a one-time recovery code.                                                          |
+| SEC-05  | CORS and global throttling existed. Application-level mutation-origin validation and per-account throttling were missing. | Confirmed in part. Added exact-origin enforcement and auth-specific network and account limits.                                |
+| SEC-06  | Recovery used short numeric OTPs. SMTP delivery and account-dependent processing affected request timing.                 | Replaced with generic asynchronous link requests and one-use account-bound proof.                                              |
+| SEC-08  | HttpOnly cookie, expiration and server-side version checks already existed.                                               | Preserved and tightened no-store headers, origin checks and MFA enforcement. Shared workstation acceptance remains in Phase 6. |
+| DEP-01  | Audit returned 11 advisories.                                                                                             | Six cleared after targeted overrides. Five remain assessed separately.                                                         |
+
+Login already used an HttpOnly cookie and database-backed session version. The guard loaded active account and current roles. Existing patients obtained portal access through administrator provisioning linked to a selected patient record. Phase 4 preserves that role model and permission enforcement.

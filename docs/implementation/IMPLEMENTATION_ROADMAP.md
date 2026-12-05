@@ -30,41 +30,41 @@ Phase 1C uses Node.js 24.19.0 with a workspace engine range of `>=24.19.0 <25`. 
 
 Each item inherits its phase acceptance criteria and the case-specific acceptance linked in the [defect register](../production-readiness/09-defect-register.md). Phase-level dependencies are listed below. Audit verification records the original evidence, while remediation evidence remains open.
 
-| ID      | Severity | Phase | Remaining risk                                     | Implementation                                       | Historical verification |
-| ------- | -------- | ----: | -------------------------------------------------- | ---------------------------------------------------- | ----------------------- |
-| SEC-01  | P0       |     2 | Confidentiality                                    | Technically remediated within single-clinic scope    | LOCAL_EVIDENCE          |
-| CL-01   | P0       |     3 | Unsafe occupancy                                   | Locally remediated                                   | LOCAL_EVIDENCE          |
-| SEC-02  | P0       |    11 | Clinic-wide data exposure                          | Deferred capability. Isolated release proof required | VERIFIED_MISSING        |
-| OPS-01  | P0       |    11 | Unverified safe hosting                            | Open                                                 | VERIFIED_PARTIAL        |
-| OPS-02  | P0       |    13 | Irrecoverable patient records                      | Open                                                 | VERIFIED_PARTIAL        |
-| PRIV-01 | P0       |     9 | Unapproved processing                              | Open                                                 | NOT_VERIFIED            |
-| SEC-03  | P1       |     4 | Account takeover                                   | Open                                                 | VERIFIED_DEFECTIVE      |
-| SEC-04  | P1       |     4 | Admin compromise                                   | Open                                                 | VERIFIED_MISSING        |
-| SEC-05  | P1       |     4 | Weaker mutation and account protection             | Open                                                 | VERIFIED_PARTIAL        |
-| SEC-06  | P1       |     4 | Recovery exposure                                  | Open                                                 | VERIFIED_PARTIAL        |
-| SEC-07  | P1       |     9 | Weak incident evidence                             | Open                                                 | VERIFIED_PARTIAL        |
-| DB-01   | P1       |     3 | History integrity                                  | Locally remediated                                   | LOCAL_EVIDENCE          |
-| DB-02   | P1       |     3 | Inconsistent writes                                | Phase 3 invariants verified locally                  | LOCAL_EVIDENCE          |
-| DB-03   | P1       |     3 | Failed or blocking deploys                         | Local upgrade and failure recovery verified          | LOCAL_EVIDENCE          |
-| CL-02   | P1       |     7 | Unclear orders/results                             | Open                                                 | VERIFIED_PARTIAL        |
-| FIN-01  | P1       |     8 | Unresolved payments                                | Open                                                 | VERIFIED_PARTIAL        |
-| FIN-02  | P1       |     8 | Inconsistent period totals                         | Open                                                 | VERIFIED_DEFECTIVE      |
-| OPS-03  | P1       |    11 | Wide blast radius                                  | Open                                                 | VERIFIED_DEFECTIVE      |
-| OPS-04  | P1       |    12 | Untracked deployment risk                          | Open                                                 | VERIFIED_PARTIAL        |
-| OPS-05  | P1       |    13 | Delayed incident response                          | Open                                                 | VERIFIED_PARTIAL        |
-| PERF-01 | P1       |    10 | Report latency and DB load                         | Open                                                 | VERIFIED_DEFECTIVE      |
-| PRIV-02 | P1       |     9 | Uncontrolled sensitive copies                      | Open                                                 | VERIFIED_PARTIAL        |
-| QA-01   | P1       |    14 | Workflow defects escape                            | Open                                                 | VERIFIED_PARTIAL        |
-| DEP-01  | P1       |     4 | Build and runtime exposure depends on reachability | Open                                                 | VERIFIED_DEFECTIVE      |
-| SEC-08  | P2       |     6 | Shared workstation risk                            | Open                                                 | VERIFIED_PARTIAL        |
-| CL-03   | P2       |     7 | Split patient histories                            | Open                                                 | VERIFIED_PARTIAL        |
-| OPS-06  | P2       |     1 | Image size and extra attack surface                | Partial, gate open                                   | VERIFIED_PARTIAL        |
-| PERF-02 | P2       |    10 | Contention and client load                         | Open                                                 | VERIFIED_PARTIAL        |
-| PERF-03 | P2       |    10 | Fragile scaling and email delay                    | Open                                                 | VERIFIED_PARTIAL        |
-| PERF-04 | P2       |    10 | Unknown capacity                                   | Open                                                 | NOT_VERIFIED            |
-| ARCH-01 | P2       |     5 | Higher regression risk                             | Open                                                 | VERIFIED_PARTIAL        |
-| WEB-01  | P2       |     6 | UX, state and disclosure regressions               | Open                                                 | VERIFIED_PARTIAL        |
-| ARCH-02 | P3       |     1 | Reduced reproducibility                            | Partial, gate open                                   | VERIFIED_PARTIAL        |
+| ID      | Severity | Phase | Remaining risk                                     | Implementation                                                           | Historical verification |
+| ------- | -------- | ----: | -------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------- |
+| SEC-01  | P0       |     2 | Confidentiality                                    | Technically remediated within single-clinic scope                        | LOCAL_EVIDENCE          |
+| CL-01   | P0       |     3 | Unsafe occupancy                                   | Locally remediated                                                       | LOCAL_EVIDENCE          |
+| SEC-02  | P0       |    11 | Clinic-wide data exposure                          | Deferred capability. Isolated release proof required                     | VERIFIED_MISSING        |
+| OPS-01  | P0       |    11 | Unverified safe hosting                            | Open                                                                     | VERIFIED_PARTIAL        |
+| OPS-02  | P0       |    13 | Irrecoverable patient records                      | Open                                                                     | VERIFIED_PARTIAL        |
+| PRIV-01 | P0       |     9 | Unapproved processing                              | Open                                                                     | NOT_VERIFIED            |
+| SEC-03  | P1       |     4 | Account takeover                                   | Credential safeguards verified locally                                   | VERIFIED_DEFECTIVE      |
+| SEC-04  | P1       |     4 | Admin compromise                                   | Privileged MFA verified locally                                          | VERIFIED_MISSING        |
+| SEC-05  | P1       |     4 | Weaker mutation and account protection             | CSRF and authentication throttling verified locally                      | VERIFIED_PARTIAL        |
+| SEC-06  | P1       |     4 | Recovery exposure                                  | Email recovery verified locally                                          | VERIFIED_PARTIAL        |
+| SEC-07  | P1       |     9 | Weak incident evidence                             | Open                                                                     | VERIFIED_PARTIAL        |
+| DB-01   | P1       |     3 | History integrity                                  | Locally remediated                                                       | LOCAL_EVIDENCE          |
+| DB-02   | P1       |     3 | Inconsistent writes                                | Phase 3 invariants verified locally                                      | LOCAL_EVIDENCE          |
+| DB-03   | P1       |     3 | Failed or blocking deploys                         | Local upgrade and failure recovery verified                              | LOCAL_EVIDENCE          |
+| CL-02   | P1       |     7 | Unclear orders/results                             | Open                                                                     | VERIFIED_PARTIAL        |
+| FIN-01  | P1       |     8 | Unresolved payments                                | Open                                                                     | VERIFIED_PARTIAL        |
+| FIN-02  | P1       |     8 | Inconsistent period totals                         | Open                                                                     | VERIFIED_DEFECTIVE      |
+| OPS-03  | P1       |    11 | Wide blast radius                                  | Open                                                                     | VERIFIED_DEFECTIVE      |
+| OPS-04  | P1       |    12 | Untracked deployment risk                          | Open                                                                     | VERIFIED_PARTIAL        |
+| OPS-05  | P1       |    13 | Delayed incident response                          | Open                                                                     | VERIFIED_PARTIAL        |
+| PERF-01 | P1       |    10 | Report latency and DB load                         | Open                                                                     | VERIFIED_DEFECTIVE      |
+| PRIV-02 | P1       |     9 | Uncontrolled sensitive copies                      | Open                                                                     | VERIFIED_PARTIAL        |
+| QA-01   | P1       |    14 | Workflow defects escape                            | Open                                                                     | VERIFIED_PARTIAL        |
+| DEP-01  | P1       |     4 | Build and runtime exposure depends on reachability | Six original advisories cleared. Six currently assessed and open         | VERIFIED_DEFECTIVE      |
+| SEC-08  | P2       |     6 | Shared workstation risk                            | Session and header controls verified. Shared-workstation acceptance open | VERIFIED_PARTIAL        |
+| CL-03   | P2       |     7 | Split patient histories                            | Open                                                                     | VERIFIED_PARTIAL        |
+| OPS-06  | P2       |     1 | Image size and extra attack surface                | Partial, gate open                                                       | VERIFIED_PARTIAL        |
+| PERF-02 | P2       |    10 | Contention and client load                         | Open                                                                     | VERIFIED_PARTIAL        |
+| PERF-03 | P2       |    10 | Fragile scaling and email delay                    | Open                                                                     | VERIFIED_PARTIAL        |
+| PERF-04 | P2       |    10 | Unknown capacity                                   | Open                                                                     | NOT_VERIFIED            |
+| ARCH-01 | P2       |     5 | Higher regression risk                             | Open                                                                     | VERIFIED_PARTIAL        |
+| WEB-01  | P2       |     6 | UX, state and disclosure regressions               | Open                                                                     | VERIFIED_PARTIAL        |
+| ARCH-02 | P3       |     1 | Reduced reproducibility                            | Partial, gate open                                                       | VERIFIED_PARTIAL        |
 
 ## Dependencies and handoffs
 
@@ -78,3 +78,5 @@ Phase 1B reconciled the access verifier with the owner-approved clinician depart
 Phase 2 closed the SEC-01 directory-to-chart and nested response disclosure paths and restricted changes to stored safety fields while preserving patient-reported intake. The existing clinic-wide role model remains in place for development. Clinical safety duties, historical access and retention, patient-facing rationale, and identifiable export governance remain live-use acceptance items. Payment handoff stays available under existing registration privileges. Hosted CI is pending review and publication. Phase 3 entry requires developer review, successful hosted validation and authorization checks, and approval of the database and clinical integrity scope. See the [Phase 2 final closeout](phase-02-authorization/11-final-review-and-closeout.md).
 
 Phase 3 closes unsafe cancellation and ordinary workflow history loss, verifies occupancy and stock concurrency, and rehearses migration failure recovery. Clinical acceptance and production migration rehearsal remain release gates. Phase 4 follows developer review, successful hosted CI and approval of the authentication and security scope. See the [Phase 3 completion report](phase-03-database-integrity/PHASE_03_COMPLETION_REPORT.md).
+
+Phase 4 authentication and email changes passed browser, PostgreSQL and authorization verification. The original API build ran out of Docker storage. Phase 4A closed the local gate with normal Docker builds, full isolated Compose verification and six containerized authentication scenarios. Active sessions now renew within an eight-hour absolute cap. Hosted Phase 4 CI remains open. See the [Phase 4 completion report](phase-04-authentication-security/PHASE_04_COMPLETION_REPORT.md).

@@ -1,0 +1,63 @@
+# Implementation report
+
+- API auth owns password hashing, token issuance and consumption, MFA, session checks and controller throttles. Application middleware owns browser-origin checks and response headers.
+- Employee and portal provisioning use invitations by default. Staff credential reset and verified address changes remain under existing role restrictions.
+- The Prisma schema adds account verification, invitation, temporary-use and MFA state plus a separate hashed link table. The new migration is `20261204210000_authentication_lifecycle`.
+- The web adds account-link and MFA forms, updates password and account provisioning flows and continues to consume the API's established role and patient projections.
+- The only new direct dependency is `otplib@12.0.1`. Three transitive security overrides retain their existing dependency major versions.
+- CI's PostgreSQL integration job uses an isolated Mailpit service. Live authorization verification enrolls synthetic privileged fixtures through the normal MFA API. Clinical constraints and permission expectations were preserved.
+
+## Changed files
+
+- `.env.example`
+- `.github/workflows/ci.yml`
+- `README.md`
+- `apps/api/package.json`
+- `apps/api/prisma/migrations/20261204210000_authentication_lifecycle/migration.sql`
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/seed.ts`
+- `apps/api/scripts/verify-access.cjs`
+- `apps/api/scripts/verify-auth-browser.cjs`
+- `apps/api/scripts/verify-auth-browser.sh`
+- `apps/api/src/app.setup.ts`
+- `apps/api/src/auth/account-email.service.ts`
+- `apps/api/src/auth/auth-rate-limit.ts`
+- `apps/api/src/auth/auth.controller.ts`
+- `apps/api/src/auth/auth.module.ts`
+- `apps/api/src/auth/auth.service.ts`
+- `apps/api/src/auth/common-passwords.ts`
+- `apps/api/src/auth/dto/change-password.dto.ts`
+- `apps/api/src/auth/dto/password-recovery.dto.ts`
+- `apps/api/src/auth/jwt-auth.guard.ts`
+- `apps/api/src/auth/mfa.ts`
+- `apps/api/src/auth/password-policy.ts`
+- `apps/api/src/auth/temporary-password.ts`
+- `apps/api/src/main.ts`
+- `apps/api/src/operations/operations.dto.ts`
+- `apps/api/src/operations/operations.module.ts`
+- `apps/api/src/operations/operations.service.ts`
+- `apps/api/test/auth-email.integration.cjs`
+- `apps/api/test/extended.integration.cjs`
+- `apps/api/test/http-sign-in.cjs`
+- `apps/api/test/operations.test.cjs`
+- `apps/api/test/security-workflows.test.cjs`
+- `apps/web/src/app/account.tsx`
+- `apps/web/src/app/auth-forms.tsx`
+- `apps/web/src/app/employees.tsx`
+- `apps/web/src/app/page.tsx`
+- `compose.mail.yaml`
+- `docs/implementation/IMPLEMENTATION_ROADMAP.md`
+- `docs/implementation/phase-04-authentication-security/01-baseline.md`
+- `docs/implementation/phase-04-authentication-security/02-authentication-security-audit.md`
+- `docs/implementation/phase-04-authentication-security/03-authentication-lifecycle-design.md`
+- `docs/implementation/phase-04-authentication-security/04-password-and-session-security.md`
+- `docs/implementation/phase-04-authentication-security/05-mfa-csrf-and-rate-limiting.md`
+- `docs/implementation/phase-04-authentication-security/06-email-infrastructure-and-mailhog.md`
+- `docs/implementation/phase-04-authentication-security/07-dependency-security-remediation.md`
+- `docs/implementation/phase-04-authentication-security/08-implementation-report.md`
+- `docs/implementation/phase-04-authentication-security/09-verification-report.md`
+- `docs/implementation/phase-04-authentication-security/10-migration-and-rollback.md`
+- `docs/implementation/phase-04-authentication-security/11-independent-security-review.md`
+- `docs/implementation/phase-04-authentication-security/PHASE_04_COMPLETION_REPORT.md`
+- `pnpm-lock.yaml`
+- `pnpm-workspace.yaml`

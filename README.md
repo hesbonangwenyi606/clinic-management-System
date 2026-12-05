@@ -44,7 +44,7 @@ In **Employees**, open an employee's details and select **Edit roles** to change
 
 Administrators can click **Employees** in the top workspace navigation, or **Departments & administration → Employees & accounts**.
 
-Enter the employee's first name, last name and login email, then select their **User Role**. Use **Access** to choose which authorized menus are shown. Assigned roles determine backend access. Click **Create employee login** to generate a six-digit temporary password. Use **Show** or **Copy login details** to share the credentials with the employee. The employee chooses a permanent password on first sign-in. Permanent passwords need at least six characters, including an uppercase and a lowercase letter. The credentials disappear when dismissed or when leaving the page.
+Enter the employee's name and email, select their **User Role**, and choose **Create employee login** to send a 24-hour activation link. An administrator can explicitly choose assisted setup when email access is unreliable. Share the temporary credential through a trusted channel. It expires after 30 minutes and can establish one password setup session. Assigned roles determine backend access. The **Access** menu controls navigation visibility.
 
 The employee directory supports name/email search and role/status filters. Use **Edit details** to update names and login email, **Reset password** to assign new credentials, and **Reactivate** to restore an inactive account. Password resets and deactivation invalidate previous sessions; reactivation does not restore old sessions. **Delete account** requires typing the account email. The system permanently deletes unused accounts and deactivates accounts linked to clinic activity to preserve their history. Own accounts and protected administrator accounts cannot be changed through these employee actions. The **Patient portal account** option lets administrators provision a patient login linked to a recent patient record.
 
@@ -82,7 +82,7 @@ Each application depends on the shared access package. The web application reach
 
 ## Local setup
 
-1. Copy `.env.example` to `.env`. On Linux use `cp .env.example .env`. In PowerShell use `Copy-Item .env.example .env`. Set `DATABASE_URL`, a random `JWT_SECRET` of at least 32 bytes, and a unique bootstrap administrator password with at least six characters, including an uppercase and a lowercase letter. Keep these values in your local `.env`.
+1. Copy `.env.example` to `.env`. On Linux use `cp .env.example .env`. In PowerShell use `Copy-Item .env.example .env`. Set `DATABASE_URL`, a random `JWT_SECRET` of at least 32 bytes, and a unique bootstrap administrator passphrase of at least 15 characters and a separate `CMS_MFA_KEY` generated with `openssl rand -hex 32`. Keep these values in your local `.env`.
 2. For Compose PostgreSQL, set a URL-safe `POSTGRES_PASSWORD` in `.env`, use the same password in `DATABASE_URL`, then run `docker compose up -d db` and `docker compose ps db`. Wait for PostgreSQL to become healthy. If Docker Desktop is still starting, retry after its engine is ready.
 3. From the repository root, run the following. Use the migration and seed commands only against an approved local synthetic database.
 
@@ -103,11 +103,17 @@ The API and Compose read backend settings from the root environment. Keep databa
 
 ## Containers
 
-With a local synthetic environment configured, run `docker compose up --build -d`. Compose waits for PostgreSQL, applies migrations and seeds the administrator before starting the API. Data persists in the existing `cms_database` volume and published ports bind to loopback. `docker compose ps` reports API readiness. Compose embeds `NEXT_PUBLIC_API_URL` in the web image at build time. The production session cookie requires HTTPS. The Compose file is intended for local verification and development.
+With a local synthetic environment configured, run `docker compose -f compose.yaml -f compose.mail.yaml up --build -d`. Compose waits for PostgreSQL, applies migrations and seeds the administrator before starting the API. Data persists in the existing `cms_database` volume and published ports bind to loopback. `docker compose ps` reports API readiness. Compose embeds `NEXT_PUBLIC_API_URL` in the web image at build time. The production session cookie requires HTTPS. The Compose file is intended for local verification and development.
 
 ## API
 
-Password recovery sends a six-digit code to the account's email address. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` in `.env` to enable it. Gmail requires two-step verification and a Google app password; use `smtp.gmail.com` on port `465`. Codes expire after ten minutes, allow at most five attempts, and are single-use. Resetting a password signs out existing sessions. Apply the database migrations after updating.
+Select **Forgot password?** to request recovery, verification or an invitation resend. Recovery and verification links expire after 30 minutes. Open the link and complete the form in the clinic workspace. Password reset revokes existing sessions. Existing users can sign in with their permanent password and verify their address before using self-service recovery. Administrators must reissue any outstanding six-digit setup credentials after migration. Administrators enroll an authenticator on first sign-in and should store their one-time recovery codes securely.
+
+For host development, run `docker compose -f compose.yaml -f compose.mail.yaml up -d mailpit`. Set `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, `SMTP_LOCAL_CAPTURE=true`, `SMTP_FROM=no-reply@clinic.test` and `APP_PUBLIC_URL=http://localhost:3000`. Keep SMTP credentials and payment provider credentials empty. Use the [local Mailpit inbox](http://127.0.0.1:8025) to open messages for synthetic accounts. Inside Compose the API uses `mailpit:1025`. Production requires an HTTPS application URL, dedicated MFA key and real SMTP configuration. Omit the local overlay in production.
+
+Active browser API requests renew a 30-minute idle window, with a maximum of eight hours per sign-in. Set `CMS_SESSION_IDLE_MINUTES` to a value from 5 to 120 for the local workstation policy. Logout ends all sessions for that account.
+
+Browser mutations send the configured frontend origin. For direct authentication API calls, send `Origin` matching `CMS_WEB_ORIGIN` (including scheme and port).
 
 All routes below are relative to `/api/v1`; authenticated requests use the session cookie.
 
