@@ -6,7 +6,9 @@ const { resolve } = require('node:path');
 require('dotenv').config({ path: resolve(__dirname, '../../../.env') });
 const { PrismaClient } = require('@prisma/client');
 const { JwtService } = require('@nestjs/jwt');
-const { hash, compare } = require('bcryptjs');
+const { hash } = require('bcryptjs');
+const { verifyPassword } = require('../dist/auth/password-policy');
+const { httpSignIn } = require('../test/http-sign-in.cjs');
 const db = new PrismaClient();
 const jwt = new JwtService({ secret: process.env.JWT_SECRET });
 const base = `http://localhost:${process.env.CMS_API_PORT || 3001}/api/v1`;
@@ -537,7 +539,8 @@ async function main() {
     );
   }
   try {
-    const passwordHash = await hash(randomUUID(), 4);
+    const password = randomUUID();
+    const passwordHash = await hash(password, 4);
     for (const role of [
       'SUPER_ADMIN',
       'CLINIC_ADMIN',
@@ -557,7 +560,16 @@ async function main() {
       });
       users.push({
         ...user,
-        token: jwt.sign({ sub: user.id }, { expiresIn: '5m' }),
+        token: ['SUPER_ADMIN', 'CLINIC_ADMIN'].includes(role)
+          ? (
+              await httpSignIn(
+                base,
+                process.env.CMS_WEB_ORIGIN,
+                user.email,
+                password,
+              )
+            ).split('=')[1]
+          : jwt.sign({ sub: user.id }, { expiresIn: '5m' }),
       });
     }
     const [admin, clinicAdmin, reception, ...clinicians] = users;
@@ -576,7 +588,7 @@ async function main() {
       where: { id: employee.id },
     });
     assert.equal(
-      await compare(employeePassword, savedEmployee.passwordHash),
+      await verifyPassword(employeePassword, savedEmployee.passwordHash),
       true,
     );
     const login = await fetch(base + '/auth/login', {
@@ -619,7 +631,11 @@ async function main() {
       lastName: 'Employee',
       email: newEmail,
     });
-    employee.email = newEmail;
+    assert.equal(
+      (await db.user.findUniqueOrThrow({ where: { id: employee.id } }))
+        .pendingEmail,
+      newEmail,
+    );
     await request(employee, 'PATCH', '/operations/staff/' + employee.id, 403, {
       firstName: 'Forbidden',
       lastName: 'Change',
@@ -646,7 +662,7 @@ async function main() {
           'Content-Type': 'application/json',
           Origin: process.env.CMS_WEB_ORIGIN,
         },
-        body: JSON.stringify({ email: newEmail, password }),
+        body: JSON.stringify({ email: employee.email, password }),
       });
       assert.equal(response.status, expected);
       checks++;

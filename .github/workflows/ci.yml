@@ -8,6 +8,11 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     services:
+      mailpit:
+        image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+        env:
+          MP_DISABLE_VERSION_CHECK: 'true'
+        ports: ['1025:1025', '8025:8025']
       postgres:
         image: postgres:16
         env:
@@ -38,6 +43,15 @@ jobs:
         env:
           DATABASE_URL: postgresql://cms:ci-password@localhost:5432/cms_test?schema=public
           CMS_TEST_DATABASE: 'true'
+          CMS_TEST_INBOX_URL: http://localhost:8025
+          SMTP_LOCAL_CAPTURE: 'true'
+          SMTP_HOST: localhost
+          SMTP_PORT: '1025'
+          SMTP_SECURE: 'false'
+          SMTP_FROM: no-reply@clinic.test
+          APP_PUBLIC_URL: http://localhost:3000
+          MPESA_CONSUMER_KEY: ''
+          MPESA_CONSUMER_SECRET: ''
 
   access-verification:
     runs-on: ubuntu-latest
@@ -77,6 +91,7 @@ jobs:
         shell: bash
         run: |
           export JWT_SECRET="$(openssl rand -hex 48)"
+          export CMS_MFA_KEY="$(openssl rand -hex 32)"
           api_log="$(mktemp)"
           (cd apps/api && exec node dist/main.js) >"$api_log" 2>&1 &
           api_pid=$!

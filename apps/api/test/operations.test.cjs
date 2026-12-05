@@ -846,7 +846,7 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
 });
 
 test('employee creation hashes passwords, returns no secret, and records the administrator', async () => {
-  const { compare } = require('bcryptjs');
+  const { verifyPassword: compare } = require('../dist/auth/password-policy');
   let saved;
   const { service: s, audits } = service({
     user: {
@@ -896,10 +896,13 @@ test('employee details can be updated without changing roles or passwords', asyn
   let written;
   const { service: s, audits } = service({
     user: {
-      findUnique: async () => ({ role: 'RECEPTIONIST' }),
+      findUnique: async ({ where }) =>
+        where.id
+          ? { id: 'employee', role: 'RECEPTIONIST', email: 'old@example.test' }
+          : null,
       update: async ({ data }) => {
         written = data;
-        return { id: 'employee', ...data };
+        return { id: 'employee', email: 'old@example.test', ...data };
       },
     },
   });
@@ -909,11 +912,12 @@ test('employee details can be updated without changing roles or passwords', asyn
     user(),
   );
   assert.equal(result.firstName, 'Jane');
-  assert.equal(result.email, 'jane@example.test');
+  assert.equal(result.email, 'old@example.test');
+  assert.equal(result.pendingEmail, 'jane@example.test');
   assert.equal(written.role, undefined);
   assert.equal(written.passwordHash, undefined);
   assert.equal(audits[0].action, 'STAFF_UPDATED');
-  assert.throws(
+  await assert.rejects(
     () =>
       s.updateEmployee(
         'actor',
@@ -922,7 +926,7 @@ test('employee details can be updated without changing roles or passwords', asyn
       ),
     { status: 400 },
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       s.updateEmployee(
         'employee',
@@ -933,7 +937,7 @@ test('employee details can be updated without changing roles or passwords', asyn
   );
 });
 test('password reset changes only the password and revokes previous sessions', async () => {
-  const { compare } = require('bcryptjs');
+  const { verifyPassword: compare } = require('../dist/auth/password-policy');
   let data;
   const { service: s, audits } = service({
     user: {
@@ -948,7 +952,7 @@ test('password reset changes only the password and revokes previous sessions', a
       },
     },
   });
-  const password = 'Abcdef';
+  const password = 'Synthetic change password';
   const result = await s.resetEmployeePassword('employee', password, user());
   assert.equal(await compare(password, data.passwordHash), true);
   assert.equal(data.sessionVersion.increment, 1);
