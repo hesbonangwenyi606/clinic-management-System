@@ -1,0 +1,16 @@
+# Transaction and cross-domain design
+
+| Entry and owner                                                      | Participants and writes                                 | Boundary and failure behavior                                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Appointment and active patient check, AppointmentsService            | Patient, Appointment, AuditLog                          | Same serializable transaction, with archived patients rejected before creation                            |
+| Care and lab order, EncounterCareService                             | Visit, CareEntry or LabOrder, AuditLog                  | Caller-supplied transaction client for open-visit lookup and mutation                                     |
+| Lab result and amendments, EncounterCareService and WorkflowsService | LabOrder or amendment record, AuditLog                  | Independent existing entry points, each preserving its own atomic write, with finalized order protected   |
+| Dispensing and stock, MedicationStockService                         | Prescription, Visit, StockItem, StockMovement, AuditLog | Single transaction with shared stock read, decremented balance, movement and dispense stamp               |
+| Invoice and payment, BillingOperationsService                        | Visit, Invoice, Payment, M-Pesa attempt, AuditLog       | Same audited transaction, explicit outstanding balance and provider-origin checks                         |
+| Admission, transfer and discharge, WorkflowsService                  | Admission, Bed, Visit, workflow event, AuditLog         | Same lock order and transaction client. All writes roll back on audit failure                             |
+| Visit creation and status, VisitsService                             | Visit, Patient, WorkflowEvent                           | Existing local transaction, unchanged                                                                     |
+| Provisioning, EmployeesService                                       | User, Patient linkage, audit, AuthEmailToken and SMTP   | Provisioning commits first. Link issuance and captured or configured SMTP follow outside that transaction |
+| Password activation or reset, AccountEmailService                    | AuthEmailToken, User, AuditLog                          | Existing atomic consume, password and revocation transaction, unchanged                                   |
+| M-Pesa provider endpoints, MpesaService                              | Consultation attempt and provider acknowledgement       | Existing owned callback and provider semantics, unchanged                                                 |
+
+AuditedTransaction uses the injected singleton Prisma client and passes a typed transaction client to the owner’s callback. The same serializable isolation, audit action, entity selection and Prisma error mappings were carried over. Unknown errors are propagated. No transaction retries or nested commits were introduced.

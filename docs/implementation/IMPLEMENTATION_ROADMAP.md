@@ -62,14 +62,14 @@ Each item inherits its phase acceptance criteria and the case-specific acceptanc
 | PERF-02 | P2       |    10 | Contention and client load                         | Open                                                                     | VERIFIED_PARTIAL        |
 | PERF-03 | P2       |    10 | Fragile scaling and email delay                    | Open                                                                     | VERIFIED_PARTIAL        |
 | PERF-04 | P2       |    10 | Unknown capacity                                   | Open                                                                     | NOT_VERIFIED            |
-| ARCH-01 | P2       |     5 | Higher regression risk                             | Open                                                                     | VERIFIED_PARTIAL        |
+| ARCH-01 | P2       |     5 | Higher regression risk                             | Locally remediated                                                       | VERIFIED_PARTIAL        |
 | WEB-01  | P2       |     6 | UX, state and disclosure regressions               | Open                                                                     | VERIFIED_PARTIAL        |
 | ARCH-02 | P3       |     1 | Reduced reproducibility                            | Partial, gate open                                                       | VERIFIED_PARTIAL        |
 
 ## Dependencies and handoffs
 
 - Phase 1 precedes the authorization implementation. Phase 2 supplies approved projections to backend and frontend work. Phase 3 supplies clinical lifecycle and history invariants to Phases 7 and 8.
-- Phase 4 supplies identity and dependency remediation to release gates. Phase 5 supplies DTOs and OpenAPI evidence to Phase 6. Phase 9 supplies release governance and access audit requirements.
+- Phase 4 supplies identity and dependency remediation to release gates. Phase 5 supplies domain DTOs and the verified endpoint inventory to Phase 6. Phase 9 supplies release governance and access audit requirements.
 - Phase 10 follows domain correctness and baseline measurements. Redis and workers stay in apps/api. Phases 11–13 supply immutable, recoverable, isolated runtime evidence to Phase 14 and synthetic staging.
 - Phase 16 depends on successful Phase 15 and separate real-data governance, clinical, financial, security and operational approvals.
 
@@ -80,3 +80,5 @@ Phase 2 closed the SEC-01 directory-to-chart and nested response disclosure path
 Phase 3 closes unsafe cancellation and ordinary workflow history loss, verifies occupancy and stock concurrency, and rehearses migration failure recovery. Clinical acceptance and production migration rehearsal remain release gates. Phase 4 follows developer review, successful hosted CI and approval of the authentication and security scope. See the [Phase 3 completion report](phase-03-database-integrity/PHASE_03_COMPLETION_REPORT.md).
 
 Phase 4 authentication and email changes passed browser, PostgreSQL and authorization verification. The original API build ran out of Docker storage. Phase 4A closed the local gate with normal Docker builds, full isolated Compose verification and six containerized authentication scenarios. Active sessions now renew within an eight-hour absolute cap. Hosted Phase 4 CI remains open. See the [Phase 4 completion report](phase-04-authentication-security/PHASE_04_COMPLETION_REPORT.md).
+
+Phase 5 closed the local ARCH-01 gate with domain providers, explicit transaction ownership, unchanged route registration and database regressions, and normal container verification. The existing laboratory and appointment blank-status filter behavior remains a Phase 6 follow-up. Hosted Phase 5 CI is pending. See the [Phase 5 completion report](phase-05-backend-architecture/PHASE_05_COMPLETION_REPORT.md).

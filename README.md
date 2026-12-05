@@ -74,6 +74,8 @@ The API accepts `GET /operations/reports?from=YYYY-MM-DD&to=YYYY-MM-DD&status=CO
 
 Each application depends on the shared access package. The web application reaches clinic data over the API. Future Redis, BullMQ and workers belong in the backend workspace.
 
+The NestJS API keeps existing `/api/v1/operations` routes. The controller delegates to care and laboratory, medication and inventory, billing, appointments, employees, patient portal and reporting providers. Workflows and those domains share audited transaction infrastructure where their operations already require an atomic audit write. See the [backend architecture design](docs/implementation/phase-05-backend-architecture/05-target-architecture-design.md).
+
 ## Requirements
 
 - Node.js 24.19.0 is the reproducible pin in `.node-version`. The workspace accepts Node.js `>=24.19.0 <25` and requires pnpm 10.34.9.
