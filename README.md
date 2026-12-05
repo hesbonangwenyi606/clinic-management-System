@@ -72,6 +72,8 @@ The API accepts `GET /operations/reports?from=YYYY-MM-DD&to=YYYY-MM-DD&status=CO
 | `@cms/api` in `apps/api`           | NestJS, authoritative authorization, business rules, Prisma and PostgreSQL |
 | `@cms/access` in `packages/access` | Access definitions shared by the web and API                               |
 
+The staff layout supports direct URLs such as `/dashboard`, `/patients`, `/laboratory` and `/appointments`. Patients sign in to their own layout at `/portal`. Sign-in and recovery also have dedicated routes at `/login`, `/forgot-password` and `/reset-password`. Existing email invitation, verification and password-reset links still open at the root URL. The NestJS API authorizes access to records.
+
 Each application depends on the shared access package. The web application reaches clinic data over the API. Future Redis, BullMQ and workers belong in the backend workspace.
 
 The NestJS API keeps existing `/api/v1/operations` routes. The controller delegates to care and laboratory, medication and inventory, billing, appointments, employees, patient portal and reporting providers. Workflows and those domains share audited transaction infrastructure where their operations already require an atomic audit write. See the [backend architecture design](docs/implementation/phase-05-backend-architecture/05-target-architecture-design.md).

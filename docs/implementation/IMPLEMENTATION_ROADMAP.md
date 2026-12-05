@@ -63,7 +63,7 @@ Each item inherits its phase acceptance criteria and the case-specific acceptanc
 | PERF-03 | P2       |    10 | Fragile scaling and email delay                    | Open                                                                     | VERIFIED_PARTIAL        |
 | PERF-04 | P2       |    10 | Unknown capacity                                   | Open                                                                     | NOT_VERIFIED            |
 | ARCH-01 | P2       |     5 | Higher regression risk                             | Locally remediated                                                       | VERIFIED_PARTIAL        |
-| WEB-01  | P2       |     6 | UX, state and disclosure regressions               | Open                                                                     | VERIFIED_PARTIAL        |
+| WEB-01  | P2       |     6 | UX, state and disclosure regressions               | Verified locally. Hosted CI pending                                      | VERIFIED_PARTIAL        |
 | ARCH-02 | P3       |     1 | Reduced reproducibility                            | Partial, gate open                                                       | VERIFIED_PARTIAL        |
 
 ## Dependencies and handoffs
@@ -81,4 +81,6 @@ Phase 3 closes unsafe cancellation and ordinary workflow history loss, verifies 
 
 Phase 4 authentication and email changes passed browser, PostgreSQL and authorization verification. The original API build ran out of Docker storage. Phase 4A closed the local gate with normal Docker builds, full isolated Compose verification and six containerized authentication scenarios. Active sessions now renew within an eight-hour absolute cap. Hosted Phase 4 CI remains open. See the [Phase 4 completion report](phase-04-authentication-security/PHASE_04_COMPLETION_REPORT.md).
 
-Phase 5 closed the local ARCH-01 gate with domain providers, explicit transaction ownership, unchanged route registration and database regressions, and normal container verification. The existing laboratory and appointment blank-status filter behavior remains a Phase 6 follow-up. Hosted Phase 5 CI is pending. See the [Phase 5 completion report](phase-05-backend-architecture/PHASE_05_COMPLETION_REPORT.md).
+Phase 5 closed the local ARCH-01 gate with domain providers, explicit transaction ownership, unchanged route registration and database regressions, and normal container verification. The existing laboratory and appointment blank-status filter behavior remains a Phase 6 follow-up. Hosted Phase 5 CI passed for the starting revision. See the [Phase 5 completion report](phase-05-backend-architecture/PHASE_05_COMPLETION_REPORT.md).
+
+Phase 6 introduced URL-based work areas, fixed the laboratory and appointment status requests, and excluded passive polling from session renewal. Phase 6A split the workspace into independent layouts and closed WEB-01 locally after browser, engineering and normal container verification. Hosted CI remains pending developer review of the combined changes. See the [Phase 6 completion report](phase-06-frontend-architecture/PHASE_06_COMPLETION_REPORT.md).
