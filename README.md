@@ -179,7 +179,7 @@ Create and inspect backups with PostgreSQL client tools using `node scripts/data
 
 ## M-Pesa sandbox
 
-Consultation STK Push uses Safaricom’s Daraja sandbox. Configure the `MPESA_*` settings in `.env` and run the API in an environment that can make outbound HTTPS requests to `sandbox.safaricom.co.ke`. Use the consumer key and secret from the same Daraja sandbox app, and configure a public HTTPS callback base ending in `/api/v1/mpesa/callback`. Restart the API after editing `.env`. If the API cannot reach the sandbox or obtain an OAuth token, it stops before sending any STK Push.
+Consultation STK Push uses Safaricom’s Daraja sandbox. Configure the `MPESA_*` settings in `.env`, including the clinic-approved whole-KES `MPESA_CONSULTATION_FEE_KES`. Run the API in an environment that can make outbound HTTPS requests to `sandbox.safaricom.co.ke`. Use the consumer key and secret from the same Daraja sandbox app, and configure a public HTTPS callback base ending in `/api/v1/mpesa/callback`. Restart the API after editing `.env`. If the API cannot reach the sandbox or obtain an OAuth token, it stops before sending any STK Push.
 
 ## Integration and release limits
 
@@ -188,3 +188,7 @@ Billing supports manual M-Pesa and bank receipt records. The consultation STK Pu
 At registration, review possible name matches before continuing to consultation payment. Use another identifier when available. The warning is advisory. Use **Inpatient Care** to admit a visit and assign a bed.
 
 Phase 2 separates clinical chart access from administrative patient and visit access. Reception can still record patient-reported safety information during registration. Changing existing allergies or medical alerts requires both chart and patient-update permissions. Clinical and privacy acceptance, hosted validation and the remaining release gates apply before live use.
+
+Accountants and administrators can review unresolved consultation attempts under **Reports → M-Pesa reconciliation**. Recorded collections use posting date in Africa/Nairobi. Internal payment corrections appear by correction date and reopen the affected invoice balance. Any return of money is handled separately.
+
+Reception can choose **Register without payment** to open an unpaid consultation for ordinary billing. Accountants and administrators can record evidence against an official provider source, review unmatched transactions and explicitly associate a verified consultation with an existing patient. The [Phase 8A reconciliation procedure](docs/implementation/phase-08-financial-integrity/15-final-reconciliation-and-closeout.md) describes verification and exceptions.
