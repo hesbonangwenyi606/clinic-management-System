@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { visitTransitionsFor } from '@cms/access';
 import { api } from '../../lib/api';
 import type { Visit } from './visit-types';
@@ -126,7 +126,11 @@ export function VisitWorkflow({
     changedBy: { firstName: string; lastName: string };
   };
   const [history, setHistory] = useState<VisitHistoryEntry[] | null>(null);
-  const transitions = visitTransitionsFor(role, visit.status);
+  const allowedTransitions = visitTransitionsFor(role, visit.status);
+  const transitions = allowedTransitions.filter(
+    (status) => status !== 'ADMITTED',
+  );
+  const saving = useRef(false);
   return (
     <>
       {transitions.length > 0 && (
@@ -134,6 +138,8 @@ export function VisitWorkflow({
           className="workflow-form"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (saving.current) return;
+            saving.current = true;
             const form = e.currentTarget;
             const data = new FormData(form);
             setBusy(true);
@@ -153,6 +159,7 @@ export function VisitWorkflow({
                 err instanceof Error ? err.message : 'Unable to update visit.',
               );
             } finally {
+              saving.current = false;
               setBusy(false);
             }
           }}
@@ -180,6 +187,11 @@ export function VisitWorkflow({
             Update
           </button>
         </form>
+      )}
+      {allowedTransitions.includes('ADMITTED') && (
+        <span className="subtle">
+          Assign a bed in Inpatient Care to admit this visit.
+        </span>
       )}
       <button
         type="button"

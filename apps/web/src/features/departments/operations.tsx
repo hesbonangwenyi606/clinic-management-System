@@ -156,10 +156,15 @@ const modules: Module[] = [
     area: 'prescriptions',
     fields: [
       { name: 'stockItemId', label: 'Medicine batch', type: 'stock' },
-      { name: 'quantity', label: 'Quantity', type: 'number', min: 1 },
+      {
+        name: 'quantity',
+        label: 'Quantity to dispense (stock units)',
+        type: 'number',
+        min: 1,
+      },
       {
         name: 'instructions',
-        label: 'Dose, frequency and duration',
+        label: 'Instructions (dose, route, frequency and duration)',
         type: 'textarea',
       },
     ],

@@ -6,7 +6,7 @@ import {
   ADMIN_ROLES,
   CLINICIAN_ROLES,
 } from '@cms/access';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import RecordPicker from '../../components/record-picker';
 import { LoadingState } from '../../components/motion';
 
@@ -54,6 +54,8 @@ export default function Inpatient({
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
   const request = useRef(0);
+  const saving = useRef(false);
+  const [loaded, setLoaded] = useState(false);
   const clinical = hasAnyRole(role, [...ADMIN_ROLES, ...CLINICIAN_ROLES]);
   const load = useCallback(async () => {
     const id = ++request.current;
@@ -70,6 +72,7 @@ export default function Inpatient({
         setBeds(b);
         setClinicians(c);
         setRows(a);
+        setLoaded(true);
         setError('');
       }
     } catch (e) {
@@ -91,6 +94,8 @@ export default function Inpatient({
   }, [invalidateRequest, load]);
   async function save(event: FormEvent<HTMLFormElement>, path: string) {
     event.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
     const form = event.currentTarget;
     setBusy(true);
     setError('');
@@ -104,8 +109,10 @@ export default function Inpatient({
       await load();
       setNotice('Saved successfully.');
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) await load();
       setError(e instanceof Error ? e.message : 'Unable to save admission.');
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -300,7 +307,7 @@ export default function Inpatient({
           </div>
         </section>
       )}
-      {loading ? (
+      {loading && !loaded ? (
         <LoadingState label="Loading inpatient care…" />
       ) : (
         <div className="record-list">

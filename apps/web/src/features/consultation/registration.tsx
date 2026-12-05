@@ -14,6 +14,17 @@ import {
   PatientDigitsInput,
   PatientNameInput,
 } from '../../app/patient-inputs';
+type RegistrationCandidate = {
+  id: string;
+  patientNumber: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string | null;
+};
+
+const normalizeName = (name: string) =>
+  name.trim().normalize('NFC').toLowerCase();
+
 const paymentStatuses = new Map([
   [
     'PENDING',
@@ -49,6 +60,20 @@ export default function ConsultationRegistration({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+  const [possibleMatches, setPossibleMatches] = useState<
+    RegistrationCandidate[]
+  >([]);
+  const [reviewMessage, setReviewMessage] = useState('');
+  const reviewRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => reviewRequest.current?.abort(), []);
+  function clearReview() {
+    reviewRequest.current?.abort();
+    reviewRequest.current = null;
+    setReviewing(false);
+    setPossibleMatches([]);
+    setReviewMessage('');
+  }
   const [consultation, setConsultation] = useState<{
     patient: Record<string, unknown>;
     patientName: string;
@@ -216,14 +241,19 @@ export default function ConsultationRegistration({
     return () => clearTimeout(timer);
   }, [consultation, canSendConsultation, sendConsultation, visible]);
 
-  function openConsultation(event: FormEvent<HTMLFormElement>) {
+  async function openConsultation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (reviewRequest.current || sendingConsultation.current) return;
     const form = new FormData(event.currentTarget);
+    const reviewed =
+      event.nativeEvent instanceof SubmitEvent &&
+      event.nativeEvent.submitter?.getAttribute('value') === 'reviewed';
     setError('');
     setNotice('');
     const patient = {
-      firstName: form.get('firstName'),
-      lastName: form.get('lastName'),
+      firstName: String(form.get('firstName') ?? ''),
+      lastName: String(form.get('lastName') ?? ''),
+      dateOfBirth: String(form.get('dateOfBirth') ?? '') || undefined,
       gender: form.get('gender'),
       age: form.get('age') ? Number(form.get('age')) : undefined,
       patientAction: form.get('patientAction'),
@@ -232,6 +262,53 @@ export default function ConsultationRegistration({
       nextOfKin: form.get('nextOfKin') || undefined,
       idNumber: String(form.get('idNumber') ?? '').trim() || undefined,
     };
+    if (!reviewed) {
+      const check = new AbortController();
+      reviewRequest.current = check;
+      setReviewing(true);
+      try {
+        const query = new URLSearchParams({
+          search: patient.lastName.trim(),
+          pageSize: '100',
+        });
+        const { items, total } = await api<{
+          items: RegistrationCandidate[];
+          total: number;
+        }>(`/patients?${query}`, { signal: check.signal });
+        if (check.signal.aborted) return;
+        const matches = items.filter(
+          (candidate) =>
+            normalizeName(candidate.firstName) ===
+              normalizeName(patient.firstName) &&
+            normalizeName(candidate.lastName) ===
+              normalizeName(patient.lastName) &&
+            (!patient.dateOfBirth ||
+              !candidate.dateOfBirth ||
+              candidate.dateOfBirth.slice(0, 10) === patient.dateOfBirth),
+        );
+        if (matches.length || total > items.length) {
+          setPossibleMatches(matches.slice(0, 5));
+          setReviewMessage(
+            total > items.length
+              ? 'The check covered only the first page of results. Search the patient directory before continuing.'
+              : 'The directory has a possible match. Confirm the identity using another identifier before continuing.',
+          );
+          return;
+        }
+      } catch {
+        if (!check.signal.aborted)
+          setReviewMessage(
+            'The identity check could not load. Search the directory or continue after checking the identity.',
+          );
+        return;
+      } finally {
+        if (reviewRequest.current === check) {
+          reviewRequest.current = null;
+          setReviewing(false);
+        }
+      }
+    }
+    clearReview();
     autoRetried.current = false;
     setConsultation({
       patient,
@@ -270,7 +347,8 @@ export default function ConsultationRegistration({
       )}
       <form
         ref={registrationForm}
-        onSubmit={openConsultation}
+        onSubmit={(event) => void openConsultation(event)}
+        onChange={clearReview}
         className="form-grid"
       >
         <label>
@@ -289,6 +367,10 @@ export default function ConsultationRegistration({
             <option value="MALE">Male</option>
             <option value="OTHER">Other</option>
           </select>
+        </label>
+        <label>
+          Date of birth (if known)
+          <input name="dateOfBirth" type="date" />
         </label>
         <label>
           Age
@@ -311,12 +393,33 @@ export default function ConsultationRegistration({
           Medical alerts
           <input name="medicalAlerts" maxLength={2000} />
         </label>
+        {reviewMessage && (
+          <div className="full alert" role="status">
+            <p>{reviewMessage}</p>
+            {possibleMatches.length > 0 && (
+              <ul>
+                {possibleMatches.map((candidate) => (
+                  <li key={candidate.id}>
+                    {candidate.patientNumber}
+                    {candidate.dateOfBirth &&
+                      ` · Date of birth ${candidate.dateOfBirth.slice(0, 10)}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <button
           type="submit"
+          value={reviewMessage ? 'reviewed' : undefined}
           className="wide-button continue-payment"
-          disabled={busy}
+          disabled={busy || reviewing}
         >
-          Continue to Payment
+          {reviewing
+            ? 'Checking the patient directory…'
+            : reviewMessage
+              ? 'Continue after identity review'
+              : 'Continue to Payment'}
         </button>
       </form>
       {visible && showPaymentSuccess

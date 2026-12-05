@@ -33,6 +33,7 @@ type Chart = {
     testName: string;
     status: string;
     result?: string;
+    resultedAt?: string | null;
     amendments: Amendment[];
   }[];
   prescriptions?: {
@@ -41,6 +42,7 @@ type Chart = {
     quantity: number;
     stockItem: { name: string };
     dispensedAt?: string;
+    createdAt: string;
   }[];
   admission?: {
     bed: { ward: string; name: string };
@@ -137,7 +139,14 @@ export default function EncounterChart({ id }: { id: string }) {
                       <p>
                         <b>{l.testName}</b> · {l.status}
                         <br />
-                        {l.result}
+                        {l.result ?? 'Awaiting final result'}
+                        {l.resultedAt && (
+                          <span>
+                            {' '}
+                            · Finalized{' '}
+                            {new Date(l.resultedAt).toLocaleString('en-KE')}
+                          </span>
+                        )}
                       </p>
                       {amendments(l.amendments)}
                     </article>
@@ -149,11 +158,18 @@ export default function EncounterChart({ id }: { id: string }) {
                   <h3>Medication orders</h3>
                   {data.prescriptions.map((r) => (
                     <p key={r.id}>
-                      <b>{r.stockItem.name}</b> · {r.quantity} units
+                      <b>{r.stockItem.name}</b> · Quantity to dispense:{' '}
+                      {r.quantity} units
                       <br />
-                      {r.instructions}
+                      Instructions: {r.instructions}
                       <br />
-                      {r.dispensedAt ? 'Dispensed' : 'Awaiting dispensing'}
+                      Prescribed {new Date(r.createdAt).toLocaleString(
+                        'en-KE',
+                      )}{' '}
+                      ·{' '}
+                      {r.dispensedAt
+                        ? `Dispensed ${new Date(r.dispensedAt).toLocaleString('en-KE')}`
+                        : 'Awaiting dispensing'}
                     </p>
                   ))}
                 </>
