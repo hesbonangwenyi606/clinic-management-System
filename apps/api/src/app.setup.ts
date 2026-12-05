@@ -45,9 +45,16 @@ export function configureApp(app: INestApplication) {
         origin = 'invalid';
       }
     }
-    response.locals.trustedSessionActivity = origin
-      ? webOrigins.includes(origin)
-      : request.headers['sec-fetch-site'] === 'same-origin';
+    const backgroundRead =
+      request.method === 'GET' &&
+      /^\/api\/v1\/(patients\/reception-alerts|mpesa\/consultation\/[^/]+)\/?$/i.test(
+        request.path,
+      );
+    response.locals.trustedSessionActivity =
+      !backgroundRead &&
+      (origin
+        ? webOrigins.includes(origin)
+        : request.headers['sec-fetch-site'] === 'same-origin');
     if (unsafe && !callback) {
       const requireOrigin =
         !!request.cookies?.cms_session ||

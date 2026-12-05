@@ -154,6 +154,25 @@ test(
             requestOrigin: 'https://untrusted.example.test',
           });
           assert.equal(foreign.cookie, undefined);
+          const attempt = await db.mpesaAttempt.create({
+            data: {
+              createdById: staff.id,
+              phone: '0700000000',
+              amount: 1,
+              tokenHash: randomUUID(),
+              status: 'PENDING',
+            },
+          });
+          try {
+            const paymentStatus = await request(
+              '/mpesa/consultation/' + attempt.id,
+              200,
+              me,
+            );
+            assert.equal(paymentStatus.cookie, undefined);
+          } finally {
+            await db.mpesaAttempt.delete({ where: { id: attempt.id } });
+          }
           const renewed = await request('/auth/me', 200, me);
           assert.ok(renewed.cookie && renewed.cookie !== active);
           const updated = jwt.decode(renewed.cookie.split('=')[1]);
@@ -224,6 +243,27 @@ test(
             ),
           );
           adminCookie = enrolled.cookie;
+          const jwt = new JwtService({ secret: process.env.JWT_SECRET });
+          const claims = jwt.decode(adminCookie.split('=')[1]);
+          const renewalTime = Math.floor(Date.now() / 1000);
+          const older =
+            'cms_session=' +
+            jwt.sign({
+              ...claims,
+              startedAt: renewalTime - 16 * 60,
+              iat: renewalTime - 16 * 60,
+              exp: renewalTime + 60,
+            });
+          const trustedRead = { method: 'GET', cookie: older };
+          const alerts = await request(
+            '/patients/reception-alerts',
+            200,
+            trustedRead,
+          );
+          assert.equal(alerts.cookie, undefined);
+          const activeRead = await request('/auth/me', 200, trustedRead);
+          assert.ok(activeRead.cookie && activeRead.cookie !== older);
+
           recoveryCodes = enrolled.body.recoveryCodes;
           assert.equal(recoveryCodes.length, 10);
           const saved = await db.user.findUniqueOrThrow({
