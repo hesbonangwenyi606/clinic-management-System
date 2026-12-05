@@ -6,24 +6,35 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . --max-warnings 8",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@cms/access": "workspace:*",
+    "@tanstack/react-query": "5.90.12",
+    "@tanstack/react-table": "8.21.3",
+    "clsx": "2.1.1",
     "jspdf": "^4.2.1",
+    "lucide-react": "0.562.0",
     "next": "^15.2.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-hook-form": "7.70.0",
+    "sonner": "2.0.7",
+    "tailwind-merge": "3.4.0",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@next/eslint-plugin-next": "15.5.29",
+    "@tailwindcss/postcss": "4.1.18",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "eslint": "9.39.4",
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-hooks": "5.2.0",
+    "tailwindcss": "4.1.18",
     "typescript": "^5.7.2",
     "typescript-eslint": "8.63.0"
   }

@@ -6,9 +6,9 @@ import {
   ADMIN_ROLES,
   CLINICIAN_ROLES,
 } from '@cms/access';
-import { api } from '../lib/api';
-import RecordPicker from '../components/record-picker';
-import { LoadingState } from '../components/motion';
+import { api } from '../../lib/api';
+import RecordPicker from '../../components/record-picker';
+import { LoadingState } from '../../components/motion';
 
 type Bed = {
   id: string;
@@ -79,13 +79,16 @@ export default function Inpatient({
       if (id === request.current) setLoading(false);
     }
   }, [page, search, status]);
+  const invalidateRequest = useCallback(() => {
+    request.current++;
+  }, []);
   useEffect(() => {
     const timeout = window.setTimeout(() => void load(), 250);
     return () => {
       window.clearTimeout(timeout);
-      request.current++;
+      invalidateRequest();
     };
-  }, [load]);
+  }, [invalidateRequest, load]);
   async function save(event: FormEvent<HTMLFormElement>, path: string) {
     event.preventDefault();
     const form = event.currentTarget;

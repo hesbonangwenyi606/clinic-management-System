@@ -10,23 +10,17 @@ import {
   STAFF_ROLES,
   type RoleSet,
 } from '@cms/access';
-import { AnimatedDialog, LoadingState } from '../components/motion';
-import { api } from '../lib/api';
-import WorkareaIcon from '../components/workarea-icon';
-import RecordPicker from '../components/record-picker';
-import { PasswordVisibilityButton } from './account';
+import { AnimatedDialog, LoadingState } from '../../components/motion';
+import { api } from '../../lib/api';
+import WorkareaIcon from '../../components/workarea-icon';
+import RecordPicker from '../../components/record-picker';
+import { PasswordVisibilityButton } from '../../app/account';
 import {
   menuDestination,
   menuDestinations,
   staffMenuLabels,
-} from './staff-menu-labels';
+} from '../../app/staff-menu-labels';
 
-type Person = {
-  id: string;
-  patientNumber: string;
-  firstName: string;
-  lastName: string;
-};
 type AccessShortcut = { target: string; label: string };
 type WorkspaceAccess = {
   menuItems: string[] | null;
@@ -246,7 +240,6 @@ export default function Employees({
 }: {
   role: RoleSet;
   userId: string;
-  patients: Person[];
   showTitle?: boolean;
 }) {
   const [employees, setEmployees] = useState<Employee[]>([]);

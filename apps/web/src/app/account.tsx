@@ -1,4 +1,5 @@
 'use client';
+import Image from 'next/image';
 import { useEffect, useState, FormEvent } from 'react';
 import { AnimatedDialog } from '../components/motion';
 import WorkareaIcon from '../components/workarea-icon';
@@ -133,7 +134,10 @@ function ProfilePhotoInput({
   return (
     <>
       {!setup && picture && (
-        <img
+        <Image
+          unoptimized
+          width={100}
+          height={100}
           className="account-photo-preview"
           src={picture}
           alt="Profile picture preview"
@@ -143,7 +147,14 @@ function ProfilePhotoInput({
         {setup && (
           <span className="password-setup-field-icon">
             {picture ? (
-              <img className="password-setup-avatar" src={picture} alt="" />
+              <Image
+                unoptimized
+                width={40}
+                height={40}
+                className="password-setup-avatar"
+                src={picture}
+                alt=""
+              />
             ) : (
               <WorkareaIcon area="photo" />
             )}
@@ -304,7 +315,14 @@ export default function Account({
           title="Account settings"
         >
           {photo ? (
-            <img className="account-photo-avatar" src={photo} alt="" />
+            <Image
+              unoptimized
+              width={40}
+              height={40}
+              className="account-photo-avatar"
+              src={photo}
+              alt=""
+            />
           ) : (
             <svg
               aria-hidden="true"
@@ -330,7 +348,10 @@ export default function Account({
             Change password
           </button>
           {onSignOut && (
-            <button type="button" onClick={() => void onSignOut()}>
+            <button
+              type="button"
+              onClick={() => void onSignOut().catch(() => undefined)}
+            >
               Sign out
             </button>
           )}

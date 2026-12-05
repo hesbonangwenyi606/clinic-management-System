@@ -9,9 +9,9 @@ import {
   PatientNameInput,
   patientActionLabels,
   type PatientAction,
-} from './patient-inputs';
-import { api } from '../lib/api';
-import { AnimatedDialog, LoadingState } from '../components/motion';
+} from '../../app/patient-inputs';
+import { api } from '../../lib/api';
+import { AnimatedDialog, LoadingState } from '../../components/motion';
 
 type RecordData = {
   patientNumber: string;
@@ -404,7 +404,10 @@ export default function PatientChart({
                       maxLength={200}
                     />
                   </label>
-                  <PatientActionInput value={patient.patientAction} />
+                  <PatientActionInput
+                    value={patient.patientAction}
+                    required={Boolean(patient.patientAction)}
+                  />
                   {canViewChart && patient.medicalAlerts !== undefined && (
                     <label className="full">
                       Medical alerts

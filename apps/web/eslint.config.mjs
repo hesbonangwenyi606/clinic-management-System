@@ -24,10 +24,10 @@ const backendImports = [
 export default defineConfig([
   globalIgnores(['.next/**', 'out/**', 'coverage/**', 'next-env.d.ts']),
   ...tseslint.configs.recommended,
+  { plugins: { '@next/next': next } },
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     plugins: {
-      '@next/next': next,
       react,
       'react-hooks': reactHooks,
     },

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { join } = require('node:path');
 const { chromium } = require(
   process.env.CMS_TEST_PLAYWRIGHT_MODULE ?? 'playwright-core',
 );
@@ -13,6 +14,15 @@ assert.equal(new URL(inbox).hostname, '127.0.0.1');
 for (const url of [base, api]) assert.equal(new URL(url).hostname, 'localhost');
 const password = 'Synthetic browser activation meadow';
 const changed = 'Replacement browser passphrase river';
+async function screenshot(page, filename) {
+  const directory = process.env.CMS_TEST_SCREENSHOT_DIR;
+  if (directory)
+    await page.screenshot({
+      path: join(directory, filename),
+      animations: 'disabled',
+      fullPage: true,
+    });
+}
 async function mail(email, purpose) {
   for (let i = 0; i < 35; i++) {
     const { messages } = await fetch(inbox + '/api/v1/messages').then((r) =>
@@ -111,6 +121,22 @@ async function setPassword(page, link, value, notice) {
   try {
     const admin = await browser.newPage();
     await admin.goto(base);
+    await admin.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
+    const authOverflow = [];
+    for (const width of [375, 768, 1024, 1440, 1920]) {
+      await admin.setViewportSize({ width, height: 900 });
+      authOverflow.push(
+        await admin.evaluate(() =>
+          Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        ),
+      );
+    }
+    console.log(
+      'Authentication viewport overflow pixels',
+      JSON.stringify(authOverflow),
+    );
+    await admin.setViewportSize({ width: 1440, height: 900 });
+
     await login(
       admin,
       process.env.CMS_BOOTSTRAP_ADMIN_EMAIL,
@@ -121,7 +147,19 @@ async function setPassword(page, link, value, notice) {
     await admin
       .locator('input[name=code]')
       .fill(authenticator.clone({ epoch: Date.now() - 30000 }).generate(key));
-    await admin.getByRole('button', { name: 'Verify code' }).click();
+    const [enrollmentResponse] = await Promise.all([
+      admin.waitForResponse(
+        (response) =>
+          response.url() === api + '/auth/mfa' &&
+          response.request().method() === 'POST',
+      ),
+      admin.getByRole('button', { name: 'Verify code' }).click(),
+    ]);
+    assert.equal(
+      enrollmentResponse.status(),
+      201,
+      'administrator initial MFA enrollment',
+    );
     await admin.getByRole('button', { name: 'Continue to dashboard' }).click();
     await request(admin, '/auth/me', 200);
     await signOut(admin);
@@ -163,7 +201,7 @@ async function setPassword(page, link, value, notice) {
       role: 'PATIENT',
       patientId: patient.id,
     });
-    const user = await browser.newPage();
+    const user = await (await browser.newContext()).newPage();
     await setPassword(
       user,
       await mail(employee, 'invitation'),
@@ -177,7 +215,138 @@ async function setPassword(page, link, value, notice) {
     console.log(
       'PASS delivered employee invitation, activation, rejected wrong password, staff sign-in',
     );
+    const disallowed = [];
+    const captureDepartmentRequests = (r) => {
+      if (r.url().startsWith(api + '/operations/labs'))
+        disallowed.push(r.url());
+    };
+    user.on('request', captureDepartmentRequests);
+    await user.goto(base + '/laboratory');
+    await user
+      .getByRole('heading', { name: 'Work area unavailable' })
+      .waitFor();
+    assert.deepEqual(disallowed, []);
+    user.off('request', captureDepartmentRequests);
+    await request(user, '/operations/labs', 403);
+    await user.getByRole('button', { name: 'Return to dashboard' }).click();
+    await user.waitForURL(base + '/dashboard');
+    await user.goBack();
+    await user
+      .getByRole('heading', { name: 'Work area unavailable' })
+      .waitFor();
+    await user.goForward();
+    await user.waitForURL(base + '/dashboard');
+    console.log(
+      'PASS unauthorized direct work area, no department request, and browser history',
+    );
+    await user.goto(base + '/patients');
+    await user.getByRole('heading', { name: 'Patient Desk' }).waitFor();
+    await user
+      .getByRole('searchbox', { name: 'Search patients' })
+      .fill('BrowserOwner');
+    const patientRow = user
+      .locator('.patient-row')
+      .filter({ hasText: 'Synthetic BrowserOwner' });
+    await patientRow.getByRole('button', { name: 'View record' }).click();
+    const dialog = user.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Edit patient' }).click();
+    await dialog
+      .getByLabel('Last name', { exact: true })
+      .fill('BrowserUpdated');
+    assert.equal(await dialog.getByLabel('Medical alerts').count(), 0);
+    const [patientUpdate] = await Promise.all([
+      user.waitForResponse(
+        (r) =>
+          r.url() === api + '/patients/' + patient.id &&
+          r.request().method() === 'PATCH',
+      ),
+      dialog.getByRole('button', { name: 'Save patient' }).click(),
+    ]);
+    assert.equal(patientUpdate.status(), 200, await patientUpdate.text());
+    assert.equal((await patientUpdate.json()).lastName, 'BrowserUpdated');
+    await dialog.waitFor({ state: 'hidden' });
+    const visitForm = user.locator('#open-visit');
+    const visitPatient = visitForm.getByRole('combobox', {
+      name: 'Patient',
+      exact: true,
+    });
+    await visitPatient.click();
+    const [patientSearch] = await Promise.all([
+      user.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/api/v1/patients' &&
+          new URL(r.url()).searchParams.get('search') === 'BrowserUpdated',
+      ),
+      visitPatient.fill('BrowserUpdated'),
+    ]);
+    assert.equal(patientSearch.status(), 200);
+    assert.ok(
+      (await patientSearch.json()).items.some(({ id }) => id === patient.id),
+    );
+    await visitForm.getByRole('option', { name: /BrowserUpdated/ }).click();
+    await visitForm
+      .getByLabel('Reason', { exact: true })
+      .fill('Synthetic reception visit');
+    await Promise.all([
+      user.waitForResponse(
+        (r) =>
+          r.url() === api + '/visits' &&
+          r.request().method() === 'POST' &&
+          r.status() === 201,
+      ),
+      visitForm.getByRole('button', { name: 'Open visit' }).click(),
+    ]);
+    console.log(
+      'PASS receptionist patient search, administrative details, demographics edit and visit creation',
+    );
+    const registration = user.locator('#register-patient');
+    await registration
+      .getByLabel('First name', { exact: true })
+      .fill('Synthetic');
+    await registration
+      .getByLabel('Last name', { exact: true })
+      .fill('Paymentpreview');
+    await registration
+      .locator('select[name=patientAction]')
+      .selectOption('ROUTINE');
+    const paymentRequests = [];
+    const observePayment = (r) => {
+      if (r.url().startsWith(api + '/mpesa/') && r.method() === 'POST')
+        paymentRequests.push(r.url());
+    };
+    user.on('request', observePayment);
+    await registration
+      .getByRole('button', { name: 'Continue to Payment' })
+      .click();
+    await user.getByRole('heading', { name: 'Consultation Fee' }).waitFor();
+    await user
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('button', { name: 'Dashboard', exact: true })
+      .click();
+    await user.waitForURL(base + '/dashboard');
+    await user.goBack();
+    await user.waitForURL(base + '/patients');
+    await user.getByRole('heading', { name: 'Consultation Fee' }).waitFor();
+
+    await user.getByRole('button', { name: 'Close payment panel' }).click();
+    user.off('request', observePayment);
+    assert.deepEqual(paymentRequests, []);
+    console.log(
+      'PASS registration form and consultation-payment preview, with no provider request',
+    );
+    const parallelTab = await user.context().newPage();
+    await parallelTab.goto(base + '/patients');
+    await parallelTab.getByRole('heading', { name: 'Patient Desk' }).waitFor();
     await signOut(user);
+    await parallelTab
+      .getByRole('button', { name: 'Sign in', exact: true })
+      .waitFor();
+    assert.equal(
+      await parallelTab.getByRole('heading', { name: 'Patient Desk' }).count(),
+      0,
+    );
+    await parallelTab.close();
+    console.log('PASS session change clears the second tab');
     await request(
       admin,
       '/operations/staff/' + emp.id,
@@ -185,12 +354,18 @@ async function setPassword(page, link, value, notice) {
       { email: newEmail, firstName: 'Synthetic', lastName: 'Employee' },
       'PATCH',
     );
-    await user.goto(await mail(newEmail, 'verify'));
+    await user.waitForURL(base + '/');
+    const verificationLink = new URL(await mail(newEmail, 'verify'));
+    assert.equal(verificationLink.origin, base);
+    await user.evaluate((hash) => {
+      window.location.hash = hash;
+    }, verificationLink.hash);
     await user
       .getByRole('button', { name: 'Verify email', exact: true })
       .click();
     await user.getByText('Email verified. Sign in to continue.').waitFor();
     await user.getByRole('button', { name: 'Forgot password?' }).click();
+    await user.waitForURL(base + '/forgot-password');
     await user.locator('input[name=email]').fill(newEmail);
     await user.getByRole('button', { name: 'Send link' }).click();
     await user
@@ -239,8 +414,193 @@ async function setPassword(page, link, value, notice) {
     console.log(
       'PASS delivered patient invitation, activation, sign-in, ownership and unrelated patient denial',
     );
+    await portal.waitForURL(base + '/portal');
+    for (const width of [375, 768, 1024, 1440, 1920]) {
+      await portal.setViewportSize({ width, height: 900 });
+      assert.ok(
+        await portal.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        'Patient portal should fit viewport ' + width,
+      );
+    }
+    assert.equal(
+      await portal.getByRole('navigation', { name: 'Main navigation' }).count(),
+      0,
+    );
+    await portal.setViewportSize({ width: 375, height: 900 });
+    await screenshot(portal, 'patient-portal-mobile.png');
+    console.log('PASS separate patient view at five viewport widths');
+
+    const visit = await request(admin, '/visits', 201, {
+      patientId: other.id,
+      type: 'OUTPATIENT',
+      reason: 'Synthetic filter verification',
+    });
+    const order = await request(admin, '/operations/labs', 201, {
+      visitId: visit.id,
+      testName: 'Synthetic filter sample',
+    });
+    await request(admin, '/operations/appointments', 201, {
+      patientId: patient.id,
+      scheduledAt: new Date(Date.now() + 86400000).toISOString(),
+      reason: 'Synthetic filter appointment',
+    });
+    for (const [route, area, status, marker] of [
+      ['laboratory', 'labs', 'REQUESTED', 'Synthetic filter sample'],
+      [
+        'appointments',
+        'appointments',
+        'BOOKED',
+        'Synthetic filter appointment',
+      ],
+    ]) {
+      // The unchanged baseline API returned no rows with the old UI's blank status.
+      assert.deepEqual(
+        await request(admin, '/operations/' + area + '?status=', 200),
+        [],
+      );
+      const matches = (response, expected) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === '/api/v1/operations/' + area &&
+          url.searchParams.get('status') === expected
+        );
+      };
+      await Promise.all([
+        admin.waitForResponse((r) => matches(r, null)),
+        admin.goto(base + '/' + route),
+      ]);
+      await admin
+        .getByRole('table')
+        .first()
+        .getByText(marker, { exact: true })
+        .first()
+        .waitFor();
+      const filter = admin.getByRole('combobox').filter({
+        has: admin.getByRole('option', { name: 'All statuses', exact: true }),
+      });
+      await filter.waitFor({ timeout: 5000 });
+      const [filtered] = await Promise.all([
+        admin.waitForResponse((r) => matches(r, status)),
+        filter.selectOption(status, { timeout: 5000 }),
+      ]);
+      assert.equal(filtered.status(), 200);
+      await admin.waitForURL(
+        (url) => url.searchParams.get('status') === status,
+      );
+      await admin.reload();
+      await filter.waitFor();
+      assert.equal(await filter.inputValue(), status);
+      await Promise.all([
+        admin.waitForResponse((r) => matches(r, null)),
+        filter.selectOption(''),
+      ]);
+      await admin
+        .getByRole('table')
+        .first()
+        .getByText(marker, { exact: true })
+        .first()
+        .waitFor();
+    }
+    console.log(
+      'PASS lab and appointment UI filters, populated results, reload and reset',
+    );
+    await admin.goto(base + '/laboratory');
+    const orderCard = admin.locator('#record-' + order.id);
+    await orderCard
+      .getByLabel('Final result')
+      .fill('Synthetic confirmed result');
+    await Promise.all([
+      admin.waitForResponse(
+        (r) =>
+          r.url() === api + '/operations/labs/' + order.id + '/result' &&
+          r.status() === 201,
+      ),
+      orderCard.getByRole('button', { name: 'Save final result' }).click(),
+    ]);
+    await orderCard
+      .getByText('Synthetic confirmed result', { exact: false })
+      .first()
+      .waitFor();
+    assert.equal(await orderCard.getByLabel('Final result').count(), 0);
+    await orderCard.getByText('Add amendment', { exact: true }).click();
+    await orderCard
+      .getByLabel('Correction / addendum')
+      .fill('Synthetic amendment text');
+    await orderCard
+      .getByLabel('Reason', { exact: true })
+      .fill('Synthetic validation');
+    await Promise.all([
+      admin.waitForResponse(
+        (r) =>
+          r.url() === api + '/workflows/labs/' + order.id + '/amendments' &&
+          r.status() === 201,
+      ),
+      orderCard.getByRole('button', { name: 'Save amendment' }).click(),
+    ]);
+    await orderCard
+      .getByText('Synthetic amendment text', { exact: false })
+      .first()
+      .waitFor();
+    await screenshot(admin, 'laboratory-desktop.png');
+    console.log('PASS clinical browser laboratory finalization and amendment');
     await signOut(user);
     console.log('PASS logout, session rejection, protected browser screen');
+
+    await signOut(portal);
+    await login(portal, newEmail, password);
+    await portal.waitForURL(base + '/dashboard');
+    assert.equal(
+      await portal.getByText('BrowserOwner', { exact: true }).count(),
+      0,
+    );
+    await signOut(portal);
+    await login(portal, patientEmail, password);
+    await portal.waitForURL(base + '/portal');
+    assert.equal(
+      await portal.getByRole('navigation', { name: 'Main navigation' }).count(),
+      0,
+    );
+    await portal.reload();
+    await portal
+      .getByText(patient.patientNumber, { exact: true })
+      .first()
+      .waitFor();
+    console.log(
+      'PASS same-browser staff and patient account switches, portal refresh and isolated navigation',
+    );
+
+    const invite = async (role) => {
+      const email =
+        role.toLowerCase().replaceAll('_', '-') + '-browser@example.test';
+      const actor = await request(admin, '/operations/staff', 201, {
+        email,
+        firstName: 'Synthetic',
+        lastName: 'Rolecheck',
+        role,
+      });
+      const page = await browser.newPage();
+      await setPassword(
+        page,
+        await mail(email, 'invitation'),
+        password,
+        'Account activated. Sign in to continue.',
+      );
+      await login(page, email, password);
+      await page.waitForURL(base + '/dashboard');
+      return { page, id: actor.id };
+    };
+    await require('./verify-clinical-browser.cjs')({
+      admin,
+      base,
+      api,
+      request,
+      invite,
+      mail,
+      patient: other,
+      visit,
+    });
   } finally {
     await browser.close();
   }

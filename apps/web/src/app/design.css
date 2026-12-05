@@ -1,0 +1,67 @@
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@theme inline {
+  --color-clinic-ink: var(--clinic-ink);
+  --color-clinic-surface: var(--clinic-surface);
+  --color-clinic-muted: var(--clinic-muted);
+  --color-clinic-border: var(--clinic-border);
+  --color-clinic-ring: var(--clinic-ring);
+}
+
+:root {
+  --clinic-surface: #fff;
+  --clinic-ink: #172c3b;
+  --clinic-muted: #edf4f7;
+  --clinic-border: #bcccd4;
+  --clinic-ring: #17657d;
+}
+:root[data-theme='dark'] {
+  --clinic-surface: #142632;
+  --clinic-ink: #edf6fb;
+  --clinic-muted: #253d4b;
+  --clinic-border: #607d8c;
+  --clinic-ring: #94d4e4;
+}
+
+.clinic-skip-link {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 100;
+  transform: translateY(-160%);
+}
+.clinic-skip-link:focus {
+  transform: translateY(0);
+}
+.clinic-workarea-error {
+  max-width: 42rem;
+  margin: 1rem auto;
+  padding: 1rem;
+}
+.clinic-portal {
+  overflow-wrap: anywhere;
+}
+
+.clinic-table-sort {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 0.35rem 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.clinic-table-sort:focus-visible {
+  outline: 2px solid var(--clinic-ring);
+  outline-offset: 2px;
+}
+
+.reference-main {
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .reference-content .reference-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

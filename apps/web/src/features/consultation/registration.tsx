@@ -1,0 +1,546 @@
+'use client';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { api, ApiError } from '../../lib/api';
+import WorkareaIcon from '../../components/workarea-icon';
+import {
+  PatientActionInput,
+  PatientDigitsInput,
+  PatientNameInput,
+} from '../../app/patient-inputs';
+const paymentStatuses = new Map([
+  [
+    'PENDING',
+    { label: 'Pending', description: 'Awaiting payment confirmation' },
+  ],
+  ['AWAITING_RECEIPT', { label: 'Paid', description: 'Successfully paid' }],
+  ['CONFIRMED', { label: 'Paid', description: 'Successfully paid' }],
+  [
+    'CANCELLED',
+    {
+      label: 'Cancelled',
+      description: 'Payment cancelled. No payment was recorded.',
+    },
+  ],
+  ['FAILED', { label: 'Failed', description: 'Payment not completed' }],
+  [
+    'UNKNOWN',
+    {
+      label: 'Unknown',
+      description:
+        'Payment status unavailable. Check the payment before resending.',
+    },
+  ],
+]);
+
+export default function ConsultationRegistration({
+  onConfirmed,
+  visible,
+}: {
+  visible: boolean;
+  onConfirmed: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [consultation, setConsultation] = useState<{
+    patient: Record<string, unknown>;
+    patientName: string;
+    phone: string;
+    amount: number;
+    attemptId?: string;
+    status?: string;
+    message?: string;
+    dismissed?: boolean;
+    retryAfter?: number;
+  } | null>(null);
+  const autoRetried = useRef(false);
+  const sendingConsultation = useRef(false);
+
+  const pendingAttemptId =
+    consultation?.status === 'PENDING' ||
+    consultation?.status === 'AWAITING_RECEIPT'
+      ? consultation.attemptId
+      : undefined;
+  const registrationForm = useRef<HTMLFormElement>(null);
+  const paymentConfirmed = consultation?.status === 'CONFIRMED';
+  const paymentPaid =
+    paymentConfirmed || consultation?.status === 'AWAITING_RECEIPT';
+  const showPaymentSuccess = paymentPaid && !consultation?.dismissed;
+  const closeConsultation = useCallback(() => {
+    if (paymentPaid) setNotice('Successfully paid.');
+    setConsultation((current) =>
+      current?.status === 'AWAITING_RECEIPT'
+        ? { ...current, dismissed: true }
+        : null,
+    );
+  }, [paymentPaid]);
+
+  useEffect(() => {
+    if (!showPaymentSuccess) return;
+    registrationForm.current?.reset();
+    const timer = setTimeout(closeConsultation, 5000);
+    return () => clearTimeout(timer);
+  }, [showPaymentSuccess, closeConsultation]);
+
+  useEffect(() => {
+    if (!pendingAttemptId) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
+      try {
+        const result = await api<{ status: string; message?: string }>(
+          `/mpesa/consultation/${pendingAttemptId}`,
+        );
+        if (!active) return;
+        setConsultation((current) => {
+          if (
+            current?.attemptId !== pendingAttemptId ||
+            !['PENDING', 'AWAITING_RECEIPT'].includes(current.status ?? '')
+          )
+            return current;
+          if (current.dismissed && result.status === 'CONFIRMED') return null;
+          return { ...current, ...result };
+        });
+        if (result.status === 'CONFIRMED') {
+          await onConfirmed();
+          return;
+        }
+        if (result.status !== 'PENDING' && result.status !== 'AWAITING_RECEIPT')
+          return;
+      } catch {
+        // A temporary connection failure does not determine payment status.
+      }
+      if (active) timer = setTimeout(check, 5000);
+    };
+    timer = setTimeout(check, 5000);
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [pendingAttemptId, onConfirmed]);
+
+  const paymentCanRetry =
+    consultation?.status === 'CANCELLED' || consultation?.status === 'FAILED';
+  const canSendConsultation =
+    !!consultation &&
+    !busy &&
+    (!consultation.status || paymentCanRetry) &&
+    Number.isInteger(consultation.amount) &&
+    consultation.amount >= 1 &&
+    consultation.amount <= 150000 &&
+    /^(0|254)[17][0-9]{8}$/.test(consultation.phone);
+
+  const sendConsultation = useCallback(async () => {
+    if (!consultation || !canSendConsultation || sendingConsultation.current)
+      return;
+    const { patient, phone, amount } = consultation;
+    sendingConsultation.current = true;
+    const retryAfter = Date.now() + 60_000;
+    setBusy(true);
+    setError('');
+    try {
+      const attempt = await api<{
+        id: string;
+        status: string;
+        message?: string;
+      }>('/mpesa/consultation', {
+        method: 'POST',
+        body: JSON.stringify({ patient: { ...patient, phone }, phone, amount }),
+      });
+      setConsultation((current) =>
+        current === consultation
+          ? {
+              ...current,
+              attemptId: attempt.id,
+              status: attempt.status,
+              message: attempt.message,
+              retryAfter: attempt.status === 'PENDING' ? retryAfter : undefined,
+            }
+          : current,
+      );
+    } catch (error) {
+      if (
+        !(
+          error instanceof ApiError &&
+          [400, 401, 403, 409, 503].includes(error.status)
+        )
+      ) {
+        setConsultation((current) =>
+          current === consultation
+            ? {
+                ...current,
+                attemptId: undefined,
+                status: 'UNKNOWN',
+                message:
+                  'The request status is uncertain. Check billing before trying again.',
+              }
+            : current,
+        );
+      }
+      setError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to start the M-Pesa request.',
+      );
+    } finally {
+      sendingConsultation.current = false;
+      setBusy(false);
+    }
+  }, [consultation, canSendConsultation]);
+
+  useEffect(() => {
+    const retryAfter = consultation?.retryAfter;
+    if (
+      !visible ||
+      !canSendConsultation ||
+      consultation?.status !== 'FAILED' ||
+      !retryAfter ||
+      autoRetried.current
+    )
+      return;
+    const timer = setTimeout(
+      () => {
+        if (sendingConsultation.current || autoRetried.current) return;
+        autoRetried.current = true;
+        void sendConsultation();
+      },
+      Math.max(0, retryAfter - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [consultation, canSendConsultation, sendConsultation, visible]);
+
+  function openConsultation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setError('');
+    setNotice('');
+    const patient = {
+      firstName: form.get('firstName'),
+      lastName: form.get('lastName'),
+      gender: form.get('gender'),
+      age: form.get('age') ? Number(form.get('age')) : undefined,
+      patientAction: form.get('patientAction'),
+      medicalAlerts: form.get('medicalAlerts') || undefined,
+      emergencyContact: form.get('emergencyContact') || undefined,
+      nextOfKin: form.get('nextOfKin') || undefined,
+      idNumber: String(form.get('idNumber') ?? '').trim() || undefined,
+    };
+    autoRetried.current = false;
+    setConsultation({
+      patient,
+      patientName: `${patient.firstName} ${patient.lastName}`.trim(),
+      phone: '',
+      amount: 0,
+    });
+  }
+
+  const paymentFieldsLocked =
+    busy ||
+    consultation?.status === 'AWAITING_RECEIPT' ||
+    consultation?.status === 'CONFIRMED';
+  const paymentStatus = consultation?.status
+    ? (paymentStatuses.get(consultation.status) ??
+      paymentStatuses.get('UNKNOWN'))
+    : undefined;
+  return (
+    <div>
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">RECEPTION</p>
+          <h2>Register a patient</h2>
+        </div>
+        <span className="panel-symbol">＋</span>
+      </div>
+      {error && (
+        <p role="alert" className="alert error">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="alert success">
+          {notice}
+        </p>
+      )}
+      <form
+        ref={registrationForm}
+        onSubmit={openConsultation}
+        className="form-grid"
+      >
+        <label>
+          First name
+          <PatientNameInput name="firstName" required />
+        </label>
+        <label>
+          Last name
+          <PatientNameInput name="lastName" required />
+        </label>
+        <label>
+          Gender
+          <select name="gender" defaultValue="NOT_SPECIFIED">
+            <option value="NOT_SPECIFIED">Not specified</option>
+            <option value="FEMALE">Female</option>
+            <option value="MALE">Male</option>
+            <option value="OTHER">Other</option>
+          </select>
+        </label>
+        <label>
+          Age
+          <PatientDigitsInput name="age" />
+        </label>
+        <label>
+          ID Number
+          <input name="idNumber" maxLength={50} />
+        </label>
+        <label>
+          Emergency contact
+          <PatientDigitsInput name="emergencyContact" />
+        </label>
+        <label>
+          Next of kin
+          <input name="nextOfKin" maxLength={200} />
+        </label>
+        <PatientActionInput />
+        <label className="full">
+          Medical alerts
+          <input name="medicalAlerts" maxLength={2000} />
+        </label>
+        <button
+          type="submit"
+          className="wide-button continue-payment"
+          disabled={busy}
+        >
+          Continue to Payment
+        </button>
+      </form>
+      {visible && showPaymentSuccess
+        ? createPortal(
+            <section
+              className="payment-success-screen"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="payment-success-title"
+              aria-describedby="payment-success-description"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') closeConsultation();
+                if (event.key === 'Tab') event.preventDefault();
+              }}
+            >
+              <span className="payment-success-icon" aria-hidden="true">
+                &#10003;
+              </span>
+              <h2 id="payment-success-title">Successfully paid</h2>
+              <p id="payment-success-description">
+                {paymentConfirmed
+                  ? 'The consultation fee has been recorded.'
+                  : 'M-Pesa confirmed the payment. The clinic is waiting for the receipt.'}
+              </p>
+              <button type="button" autoFocus onClick={closeConsultation}>
+                Done
+              </button>
+            </section>,
+            document.body,
+          )
+        : consultation &&
+          !consultation.dismissed && (
+            <div className="consultation-overlay">
+              <div
+                className="consultation-payment consultation-fee-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="consultation-payment-title"
+              >
+                <button
+                  type="button"
+                  className="consultation-close"
+                  aria-label="Close payment panel"
+                  onClick={closeConsultation}
+                >
+                  ×
+                </button>
+                <div className="collect-heading">
+                  <span className="collect-icon" aria-hidden="true">
+                    <WorkareaIcon area="mobile" />
+                    <small>M-PESA</small>
+                  </span>
+                  <div>
+                    <h3 id="consultation-payment-title">Consultation Fee</h3>
+                    <p>M-PESA STK Push · Sandbox</p>
+                  </div>
+                </div>
+                {error && (
+                  <p className="alert error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <div className="consultation-summary">
+                  <div>
+                    <WorkareaIcon area="patient" />
+                    <span>Patient name</span>
+                    <strong title={consultation.patientName}>
+                      {consultation.patientName}
+                    </strong>
+                  </div>
+                  <div>
+                    <WorkareaIcon area="message" />
+                    <span>Type</span>
+                    <strong>General consultation</strong>
+                  </div>
+                  <div>
+                    <WorkareaIcon area="card" />
+                    <span>Status</span>
+                    <strong
+                      className="collect-status"
+                      data-status={consultation.status}
+                    >
+                      {paymentStatus?.label ?? 'Unpaid'}
+                    </strong>
+                  </div>
+                </div>
+                <div className="collect-amount">
+                  <WorkareaIcon area="wallet" />
+                  <label className="collect-amount-edit">
+                    <span>Consultation Fee</span>
+                    <span className="collect-currency">
+                      <b>KES</b>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Consultation amount in KES"
+                        placeholder="Enter amount"
+                        pattern="[0-9]+"
+                        value={consultation.amount || ''}
+                        disabled={paymentFieldsLocked}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          if (/^[0-9]{0,6}$/.test(value))
+                            setConsultation(
+                              (current) =>
+                                current && {
+                                  ...current,
+                                  amount: Number(value),
+                                },
+                            );
+                        }}
+                      />
+                    </span>
+                  </label>
+                  <small>Full amount required</small>
+                </div>
+                <label className="collect-phone">
+                  <span>
+                    <WorkareaIcon area="call" />
+                    M-PESA Phone Number
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    minLength={8}
+                    maxLength={30}
+                    placeholder="e.g. 0712345678"
+                    value={consultation.phone}
+                    disabled={paymentFieldsLocked}
+                    onChange={(event) => {
+                      const phone = event.currentTarget.value.replace(
+                        /[^0-9]/g,
+                        '',
+                      );
+                      setConsultation(
+                        (current) => current && { ...current, phone },
+                      );
+                    }}
+                    pattern="[0-9]{8,30}"
+                  />
+                  {(!consultation.status || paymentCanRetry) &&
+                    consultation.phone &&
+                    !/^(0|254)[17][0-9]{8}$/.test(consultation.phone) && (
+                      <small>
+                        Enter a Kenyan M-Pesa number such as 0712345678 or
+                        254712345678 to send the prompt.
+                      </small>
+                    )}
+                </label>
+                {!consultation.status && (
+                  <>
+                    <p className="collect-info">
+                      <span aria-hidden="true">&#10003;</span>
+                      Payment will be recorded after M-Pesa confirms it.
+                    </p>
+                  </>
+                )}
+                {consultation.status && (
+                  <>
+                    <p
+                      role="status"
+                      className="payment-result"
+                      data-status={consultation.status}
+                    >
+                      {paymentStatus?.description}
+                    </p>
+                    {consultation.status === 'AWAITING_RECEIPT' ? (
+                      <p>
+                        M-Pesa confirmed the payment. The clinic is still
+                        waiting for the receipt. Do not resend.
+                      </p>
+                    ) : (
+                      consultation.message && <p>{consultation.message}</p>
+                    )}
+                    {consultation.status === 'PENDING' && (
+                      <p>
+                        Edits apply to the next prompt. After one minute, the
+                        app can retry once if M-Pesa confirms this prompt
+                        failed.
+                      </p>
+                    )}
+                  </>
+                )}
+                {consultation.status === 'UNKNOWN' && (
+                  <p>
+                    Edits are for a future prompt. Check the previous payment
+                    before resending.
+                  </p>
+                )}
+                <div className="collect-actions">
+                  <button
+                    type="button"
+                    className="collect-send"
+                    disabled={!canSendConsultation || !!consultation.status}
+                    onClick={sendConsultation}
+                  >
+                    <WorkareaIcon area="mobile" />
+                    {busy && !consultation.status
+                      ? 'Sending…'
+                      : 'Send STK Push — KES ' +
+                        consultation.amount.toLocaleString('en-KE', {
+                          minimumFractionDigits: 2,
+                        })}
+                  </button>
+                  <button
+                    type="button"
+                    className="collect-retry"
+                    disabled={!paymentCanRetry || !canSendConsultation}
+                    onClick={sendConsultation}
+                  >
+                    <span aria-hidden="true">⟳</span>
+                    {busy && paymentCanRetry ? 'Sending…' : 'Retry'}
+                  </button>
+                  <button
+                    type="button"
+                    className="collect-cancel"
+                    onClick={closeConsultation}
+                  >
+                    <span aria-hidden="true">×</span>Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+    </div>
+  );
+}
