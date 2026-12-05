@@ -144,6 +144,11 @@ async function setPassword(page, link, value, notice) {
     );
     const key = await admin.locator('code').innerText();
     await request(admin, '/auth/me', 401);
+    // Use the previous step for enrollment and leave room for browser and
+    // API work before that step falls outside the server's tolerance.
+    const untilNextStep = 30_000 - (Date.now() % 30_000);
+    if (untilNextStep < 6_000)
+      await new Promise((resolve) => setTimeout(resolve, untilNextStep + 250));
     await admin
       .locator('input[name=code]')
       .fill(authenticator.clone({ epoch: Date.now() - 30000 }).generate(key));
@@ -300,6 +305,27 @@ async function setPassword(page, link, value, notice) {
       'PASS receptionist patient search, administrative details, demographics edit and visit creation',
     );
     const registration = user.locator('#register-patient');
+    const demographics = {
+      firstName: 'Synthetic',
+      lastName: 'Paymentpreview',
+      dateOfBirth: '1990-01-15',
+    };
+    const duplicateCandidate = await request(
+      admin,
+      '/patients',
+      201,
+      demographics,
+    );
+    const secondCandidate = await request(
+      admin,
+      '/patients',
+      201,
+      demographics,
+    );
+    assert.notEqual(
+      duplicateCandidate.patientNumber,
+      secondCandidate.patientNumber,
+    );
     await registration
       .getByLabel('First name', { exact: true })
       .fill('Synthetic');
@@ -318,6 +344,19 @@ async function setPassword(page, link, value, notice) {
     await registration
       .getByRole('button', { name: 'Continue to Payment' })
       .click();
+    await registration
+      .getByText(duplicateCandidate.patientNumber, { exact: false })
+      .waitFor();
+    await registration
+      .getByText(secondCandidate.patientNumber, { exact: false })
+      .waitFor();
+    assert.equal(paymentRequests.length, 0);
+    await registration
+      .getByRole('button', { name: 'Continue after identity review' })
+      .click();
+    console.log(
+      'PASS possible duplicate review with a synthetic existing patient',
+    );
     await user.getByRole('heading', { name: 'Consultation Fee' }).waitFor();
     await user
       .getByRole('navigation', { name: 'Main navigation' })

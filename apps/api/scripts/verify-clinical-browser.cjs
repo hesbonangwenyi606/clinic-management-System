@@ -192,12 +192,20 @@ module.exports = async function verifyClinicalBrowser({
       pageErrors.push(error.message);
       console.error('Clinician page render error', error.message);
     });
-    await request(admin, '/operations/care', 201, {
-      visitId: visit.id,
-      department: 'TRIAGE',
-      summary: 'Synthetic triage notes',
-      details: { pulse: 72 },
-    });
+    const attendant = await invite('ATTENDANT');
+    await open(attendant.page, '/triage');
+    const triage = form(attendant.page);
+    await pick(triage, 'Visit', visit.visitNumber);
+    await triage.locator('[name=summary]').fill('Synthetic triage notes');
+    await triage.locator('[name=pulse]').fill('72');
+    const recordedTriage = await save(
+      attendant.page,
+      '/operations/care',
+      triage.getByRole('button', { name: 'Save triage' }),
+    );
+    assert.equal(recordedTriage.details.pulse, 72);
+    assert.equal(Object.hasOwn(recordedTriage.details, 'temperature'), false);
+    console.log('PASS attendant triage preserves unmeasured observations');
     await open(clinician.page, '/patients');
     await clinician.page
       .locator('.patient-row')
@@ -253,11 +261,31 @@ module.exports = async function verifyClinicalBrowser({
       .locator('[name=diagnosis]')
       .fill('Synthetic observation');
     await clinicalForm.locator('[name=plan]').fill('Synthetic follow-up');
-    await save(
+    const note = await save(
       clinician.page,
       '/operations/care',
       clinicalForm.getByRole('button', { name: 'Save clinical records' }),
     );
+    const noteCard = row(clinician.page, note.id);
+    await noteCard.getByText('Add amendment', { exact: true }).click();
+    await noteCard
+      .getByLabel('Correction / addendum')
+      .fill('Synthetic correction to assessment');
+    await noteCard
+      .getByLabel('Reason', { exact: true })
+      .fill('Synthetic documentation correction');
+    await save(
+      clinician.page,
+      '/workflows/care/' + note.id + '/amendments',
+      noteCard.getByRole('button', { name: 'Save amendment' }),
+    );
+    await noteCard
+      .getByText('Synthetic clinical note', { exact: true })
+      .waitFor();
+    await noteCard
+      .getByText('Synthetic correction to assessment', { exact: false })
+      .waitFor();
+    console.log('PASS clinical note correction preserves the original');
     await open(clinician.page, '/laboratory');
     await pick(form(clinician.page), 'Visit', visit.visitNumber);
     await form(clinician.page)
@@ -482,11 +510,39 @@ module.exports = async function verifyClinicalBrowser({
       .locator('[name=reason]')
       .first()
       .fill('Synthetic bed transfer');
-    await save(
-      clinician.page,
-      '/workflows/admissions/' + admission.id + '/transfer',
-      admitted.getByRole('button', { name: 'Transfer patient' }),
-    );
+    const transferPath = '/workflows/admissions/' + admission.id + '/transfer';
+    const transfer = admitted.getByRole('button', { name: 'Transfer patient' });
+    await clinician.page.route(api + transferPath, (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      return route.fulfill({
+        status: 409,
+        headers: {
+          'access-control-allow-origin': base,
+          'access-control-allow-credentials': 'true',
+        },
+        json: { message: 'Synthetic bed conflict' },
+      });
+    });
+    try {
+      const [availability] = await Promise.all([
+        clinician.page.waitForResponse(
+          (response) => response.url() === api + '/workflows/beds',
+        ),
+        transfer.click(),
+      ]);
+      assert.ok(availability.ok());
+      await clinician.page
+        .getByRole('alert')
+        .filter({ hasText: 'Synthetic bed conflict' })
+        .waitFor();
+      assert.equal(
+        await admitted.locator('[name=reason]').inputValue(),
+        'Synthetic bed transfer',
+      );
+    } finally {
+      await clinician.page.unroute(api + transferPath);
+    }
+    await save(clinician.page, transferPath, transfer);
     await admitted
       .getByText(/Synthetic Wing\/Bravo/)
       .first()
@@ -723,6 +779,75 @@ module.exports = async function verifyClinicalBrowser({
       'PASS employee provisioning, replacement invitation and role assignment',
     );
   });
+  await scenario('complete outpatient visit and retain history', async () => {
+    await open(clinician.page, '/visits');
+    const workflow = clinician.page
+      .getByRole('row')
+      .filter({ hasText: visit.visitNumber });
+    for (const status of ['IN_PROGRESS', 'COMPLETED']) {
+      const next = workflow.getByRole('combobox', {
+        name: 'Next visit status',
+      });
+      assert.equal(
+        await next
+          .locator('option')
+          .filter({ hasText: /^ADMITTED$/ })
+          .count(),
+        0,
+      );
+      await next.selectOption(status);
+      await save(
+        clinician.page,
+        '/visits/' + visit.id + '/status',
+        workflow.getByRole('button', { name: 'Update', exact: true }),
+      );
+    }
+    const chart = await request(
+      clinician.page,
+      '/workflows/chart/' + visit.id,
+      200,
+    );
+    assert.equal(chart.status, 'COMPLETED');
+    assert.ok(
+      chart.careEntries.some(
+        (item) => item.summary === 'Synthetic clinical note',
+      ),
+    );
+    assert.ok(
+      chart.labOrders.some(
+        (item) => item.id === order.id && item.status === 'RESULTED',
+      ),
+    );
+    assert.ok(
+      chart.prescriptions.some(
+        (item) => item.id === prescription.id && item.dispensedAt,
+      ),
+    );
+    console.log(
+      'PASS outpatient journey complete with preserved care, lab and dispensing history',
+    );
+    await open(admin, '/patients');
+    const createVisit = admin.locator('#open-visit form');
+    await pick(createVisit, 'Patient', patient.patientNumber);
+    await createVisit
+      .getByLabel('Reason', { exact: true })
+      .fill('Synthetic follow-up appointment');
+    const returning = await save(
+      admin,
+      '/visits',
+      createVisit.getByRole('button', { name: 'Open visit' }),
+    );
+    assert.notEqual(returning.id, visit.id);
+    assert.equal(returning.patient.patientNumber, patient.patientNumber);
+    assert.deepEqual(
+      await request(clinician.page, '/workflows/chart/' + visit.id, 200),
+      chart,
+    );
+    console.log(
+      'PASS returning patient visit retains the previous chart unchanged',
+    );
+  });
+
   if (failures.length) {
     throw new AggregateError(failures, 'One or more role workflows failed');
   }
