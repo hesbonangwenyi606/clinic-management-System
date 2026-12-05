@@ -9,69 +9,165 @@ import { Public } from './public.decorator';
 import { ServiceAuthorized } from './service-authorized.decorator';
 import { AllowTemporaryPassword } from './temporary-password';
 import { ChangePasswordDto, ProfilePhotoDto } from './dto/change-password.dto';
-import { RequestRecoveryDto, ResetRecoveryDto } from './dto/password-recovery.dto';
+import {
+  EmailTokenDto,
+  MfaChallengeDto,
+  MfaResetDto,
+  RequestRecoveryDto,
+  ResetRecoveryDto,
+} from './dto/password-recovery.dto';
 
-const COOKIE_NAME = 'cms_session';
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'strict' as const,
-  path: '/api/v1',
-  maxAge: 15 * 60 * 1000,
-};
+import { AccountEmailService } from './account-email.service';
+import { limitAccount } from './auth-rate-limit';
+import { BadRequestException } from '@nestjs/common';
+
+import {
+  SESSION_COOKIE,
+  sessionCookieOptions,
+  setSessionCookie,
+} from './session';
 
 @Controller('auth')
 @ServiceAuthorized()
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly email: AccountEmailService,
+  ) {}
 
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post('login')
-  async login(@Body() body: LoginDto, @Res({ passthrough: true }) response: Response) {
+  async login(
+    @Body() body: LoginDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    limitAccount('login', body.email, 12, 300_000);
     const result = await this.auth.signIn(body.email, body.password);
-    response.cookie(COOKIE_NAME, result.token, COOKIE_OPTIONS);
+    if ('challenge' in result)
+      return { challenge: result.challenge, setupKey: result.setupKey };
+    setSessionCookie(response, result);
     return { user: result.user };
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('mfa')
+  async completeMfa(
+    @Body() body: MfaChallengeDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.auth.completeMfa(body.challenge, body.code);
+    setSessionCookie(response, result);
+    return { user: result.user, recoveryCodes: result.recoveryCodes };
+  }
+
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  @Post('mfa/reset')
+  async resetMfa(
+    @Body() body: MfaResetDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    limitAccount('mfa-reset', user.sub, 5, 300_000);
+    await this.auth.resetMfa(user.sub, body.password, body.recoveryCode ?? '');
+    return { success: true };
+  }
+
+  @Public()
   @Post('logout')
-  async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
-    response.clearCookie(COOKIE_NAME, {
-      path: COOKIE_OPTIONS.path,
-      sameSite: COOKIE_OPTIONS.sameSite,
-      secure: COOKIE_OPTIONS.secure,
-    });
-    await this.auth.signOut(request.cookies?.[COOKIE_NAME]);
+  async logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+    await this.auth.signOut(request.cookies?.[SESSION_COOKIE]);
     return { success: true };
   }
 
+  private requestLink(
+    email: string,
+    purpose: 'RESET' | 'INVITATION' | 'VERIFY',
+  ) {
+    limitAccount(purpose, email, 3, 300_000);
+    this.email.queue(email, purpose);
+    return { accepted: true };
+  }
+
   @Public()
-  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('password-recovery')
-  async requestRecovery(@Body() body: RequestRecoveryDto) {
-    await this.auth.requestRecovery(body.email);
+  requestRecovery(@Body() body: RequestRecoveryDto) {
+    return this.requestLink(body.email, 'RESET');
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('invitation/resend')
+  resendInvitation(@Body() body: RequestRecoveryDto) {
+    return this.requestLink(body.email, 'INVITATION');
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('email-verification/resend')
+  resendVerification(@Body() body: RequestRecoveryDto) {
+    return this.requestLink(body.email, 'VERIFY');
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Post('email-verification')
+  async verify(@Body() body: EmailTokenDto) {
+    await this.email.consume('VERIFY', body.token);
+    return { success: true };
+  }
+
+  private async setFromLink(
+    purpose: 'RESET' | 'INVITATION',
+    body: ResetRecoveryDto,
+  ) {
+    if (body.password !== body.confirmation)
+      throw new BadRequestException('Passwords must match.');
+    await this.email.consume(purpose, body.token, body.password);
     return { success: true };
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @Post('password-recovery/reset')
-  async resetRecovery(@Body() body: ResetRecoveryDto) {
-    await this.auth.resetRecovery(body.email, body.code, body.password);
-    return { success: true };
+  resetRecovery(@Body() body: ResetRecoveryDto) {
+    return this.setFromLink('RESET', body);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Post('invitation/activate')
+  activate(@Body() body: ResetRecoveryDto) {
+    return this.setFromLink('INVITATION', body);
   }
 
   @AllowTemporaryPassword()
   @Post('password')
-  async changePassword(@Body() body: ChangePasswordDto, @CurrentUser() user: AuthenticatedUser, @Res({passthrough:true}) response: Response) {
-    await this.auth.changePassword(user.sub,body.currentPassword,body.password,body.profilePhoto);
-    response.clearCookie(COOKIE_NAME,{path:COOKIE_OPTIONS.path,sameSite:COOKIE_OPTIONS.sameSite,secure:COOKIE_OPTIONS.secure});
-    return {success:true};
+  async changePassword(
+    @Body() body: ChangePasswordDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.auth.changePassword(
+      user.sub,
+      body.currentPassword,
+      body.password,
+      body.profilePhoto,
+    );
+    response.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+    return { success: true };
   }
 
   @Patch('profile')
-  updateProfile(@Body() body: ProfilePhotoDto, @CurrentUser() user: AuthenticatedUser) {
+  updateProfile(
+    @Body() body: ProfilePhotoDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     return this.auth.updateProfile(user.sub, body.profilePhoto);
   }
 

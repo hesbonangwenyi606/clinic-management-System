@@ -1,5 +1,12 @@
 'use client';
 
+import {
+  AccountLinkForm,
+  AuthenticatorForm,
+  type AccountLink,
+  type AuthChallenge,
+} from './auth-forms';
+
 import StaffActivity from './staff-activity';
 import ReceptionAlerts from './reception-alerts';
 import WorkareaIcon from '../components/workarea-icon';
@@ -207,9 +214,36 @@ export default function Home() {
       setSavedLoginEmail(localStorage.getItem('cms:sign-in-email') ?? '');
     } catch {}
   }, []);
-  const [recoverySent, setRecoverySent] = useState(false);
-  const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [recoveryMessage, setRecoveryMessage] = useState('');
+  const [accountLink, setAccountLink] = useState<AccountLink | null>(null);
+  const [challenge, setChallenge] = useState<AuthChallenge | null>(null);
+  const [enrollment, setEnrollment] = useState<{
+    user: User;
+    codes: string[];
+  } | null>(null);
+  useEffect(() => {
+    function readAccountLink() {
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      const purpose = params.get('auth');
+      const token = params.get('token');
+      if (
+        token &&
+        (purpose === 'reset' ||
+          purpose === 'invitation' ||
+          purpose === 'verify')
+      ) {
+        window.history.replaceState(
+          window.history.state,
+          '',
+          window.location.pathname + window.location.search,
+        );
+        setChallenge(null);
+        setAccountLink({ token, purpose });
+      }
+    }
+    readAccountLink();
+    window.addEventListener('hashchange', readAccountLink);
+    return () => window.removeEventListener('hashchange', readAccountLink);
+  }, []);
   const [page, setPage] = useState(1);
   const [patientPage, setPatientPage] = useState(1);
   const [patientTotal, setPatientTotal] = useState(0);
@@ -404,13 +438,17 @@ export default function Home() {
     setError('');
     const form = new FormData(event.currentTarget);
     try {
-      const result = await api<{ user: User }>('/auth/login', {
+      const result = await api<{ user: User } | AuthChallenge>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({
           email: form.get('email'),
           password: form.get('password'),
         }),
       });
+      if ('challenge' in result) {
+        setChallenge(result);
+        return;
+      }
       roleRef.current = accessRoles(result.user);
       const rememberedEmail = form.has('rememberEmail')
         ? String(form.get('email')).trim()
@@ -427,6 +465,35 @@ export default function Home() {
       setTab('dashboard');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to sign in.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitMfa(code: string) {
+    if (!challenge || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{ user: User; recoveryCodes?: string[] }>(
+        '/auth/mfa',
+        {
+          method: 'POST',
+          body: JSON.stringify({ challenge: challenge.challenge, code }),
+        },
+      );
+      setChallenge(null);
+      if (result.recoveryCodes)
+        setEnrollment({ user: result.user, codes: result.recoveryCodes });
+      else {
+        roleRef.current = accessRoles(result.user);
+        setUser(result.user);
+        setTab('dashboard');
+      }
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'Unable to verify the code.',
+      );
     } finally {
       setBusy(false);
     }
@@ -637,7 +704,7 @@ export default function Home() {
       </main>
     );
 
-  if (!user) {
+  if (!user || accountLink) {
     return (
       <main className="login-shell">
         <div className="login-layout">
@@ -690,157 +757,56 @@ export default function Home() {
             <p className="subtle">
               Sign in with your clinic account to continue.
             </p>
-            {forgotPassword ? (
-              <div className="password-recovery">
-                <h2>
-                  {recoverySent ? 'Enter your code' : 'Reset your password'}
-                </h2>
-                <p>
-                  {recoverySent
-                    ? 'If an active account matches this email, a code has been sent. It expires in 10 minutes. Your new password must contain at least six characters, including an uppercase and a lowercase letter.'
-                    : 'Enter your account email and we’ll send you a verification code.'}
-                </p>
-                <form
-                  className="form-stack"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    setBusy(true);
-                    setError('');
-                    setRecoveryMessage('');
-                    const form = new FormData(event.currentTarget);
-                    try {
-                      if (!recoverySent) {
-                        const email = String(form.get('email') ?? '').trim();
-                        await api('/auth/password-recovery', {
-                          method: 'POST',
-                          body: JSON.stringify({ email }),
-                        });
-                        setRecoveryEmail(email);
-                        setRecoverySent(true);
-                      } else {
-                        const password = String(form.get('password') ?? '');
-                        if (password !== form.get('confirmation')) {
-                          setError('Passwords do not match.');
-                          return;
-                        }
-                        await api('/auth/password-recovery/reset', {
-                          method: 'POST',
-                          body: JSON.stringify({
-                            email: recoveryEmail,
-                            code: form.get('code'),
-                            password,
-                          }),
-                        });
-                        setRecoverySent(false);
-                        setForgotPassword(false);
-                        setNotice(
-                          'Password reset. Please sign in with your new password.',
-                        );
-                      }
-                    } catch (e) {
-                      setError(
-                        e instanceof Error
-                          ? e.message
-                          : 'Unable to reset your password.',
-                      );
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  {!recoverySent ? (
-                    <label>
-                      Email address
-                      <input
-                        name="email"
-                        type="email"
-                        autoComplete="email"
-                        required
-                        maxLength={254}
-                      />
-                    </label>
-                  ) : (
-                    <>
-                      <label>
-                        Verification code
-                        <input
-                          name="code"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          pattern="[0-9]{6}"
-                          maxLength={6}
-                          required
-                        />
-                      </label>
-                      <label>
-                        New password
-                        <input
-                          name="password"
-                          type="password"
-                          autoComplete="new-password"
-                          minLength={6}
-                          pattern="(?=.*[A-Z])(?=.*[a-z]).{6,}"
-                          maxLength={72}
-                          required
-                        />
-                      </label>
-                      <label>
-                        Confirm new password
-                        <input
-                          name="confirmation"
-                          type="password"
-                          autoComplete="new-password"
-                          minLength={6}
-                          pattern="(?=.*[A-Z])(?=.*[a-z]).{6,}"
-                          maxLength={72}
-                          required
-                        />
-                      </label>
-                    </>
-                  )}
-                  {error && (
-                    <p className="alert error" role="alert">
-                      {error}
-                    </p>
-                  )}
-                  {recoveryMessage && (
-                    <p className="alert success" role="status">
-                      {recoveryMessage}
-                    </p>
-                  )}
-                  <button disabled={busy}>
-                    {busy
-                      ? 'Please wait…'
-                      : recoverySent
-                        ? 'Set new password'
-                        : 'Send code'}
-                  </button>
-                </form>
-                {recoverySent && (
-                  <button
-                    type="button"
-                    className="quiet-button"
-                    disabled={busy}
-                    onClick={() => {
-                      setRecoverySent(false);
-                      setError('');
-                    }}
-                  >
-                    Use a different email or resend
-                  </button>
-                )}
+            {enrollment ? (
+              <div>
+                <h2>Save your recovery codes</h2>
+                <p>Store these codes securely. Each code can be used once.</p>
+                <ul>
+                  {enrollment.codes.map((code) => (
+                    <li key={code}>
+                      <code>{code}</code>
+                    </li>
+                  ))}
+                </ul>
                 <button
                   type="button"
-                  className="quiet-button"
                   onClick={() => {
-                    setForgotPassword(false);
-                    setRecoverySent(false);
-                    setError('');
+                    roleRef.current = accessRoles(enrollment.user);
+                    setUser(enrollment.user);
+                    setTab('dashboard');
+                    setEnrollment(null);
                   }}
                 >
-                  Back to sign in
+                  Continue to dashboard
                 </button>
               </div>
+            ) : challenge ? (
+              <AuthenticatorForm
+                challenge={challenge}
+                onSubmit={(code) => void submitMfa(code)}
+                error={error}
+                busy={busy}
+                onBack={() => {
+                  setChallenge(null);
+                  setError('');
+                }}
+              />
+            ) : forgotPassword || accountLink ? (
+              <AccountLinkForm
+                key={accountLink?.purpose ?? 'request'}
+                link={accountLink}
+                onBack={() => {
+                  setAccountLink(null);
+                  setForgotPassword(false);
+                  setError('');
+                }}
+                onComplete={(message) => {
+                  setUser(null);
+                  setAccountLink(null);
+                  setForgotPassword(false);
+                  setNotice(message);
+                }}
+              />
             ) : (
               <>
                 <form onSubmit={signIn} className="form-stack">

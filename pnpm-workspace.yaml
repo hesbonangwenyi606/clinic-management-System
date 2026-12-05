@@ -6,3 +6,8 @@ engineStrict: true
 onlyBuiltDependencies:
   - '@prisma/engines'
   - esbuild
+
+overrides:
+  'next>postcss': 8.5.23
+  '@prisma/config>effect': 3.22.1
+  'terser-webpack-plugin>terser': 5.51.3

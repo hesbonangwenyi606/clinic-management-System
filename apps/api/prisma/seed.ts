@@ -2,7 +2,7 @@ import dotenv from 'dotenv';
 import { resolve } from 'node:path';
 dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 import { PrismaClient, UserRole } from '@prisma/client';
-import { hash } from 'bcryptjs';
+import { hashPassword, validateNewPassword } from '../src/auth/password-policy';
 
 const prisma = new PrismaClient();
 
@@ -10,13 +10,15 @@ async function main(): Promise<void> {
   const email = process.env.CMS_BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.CMS_BOOTSTRAP_ADMIN_PASSWORD;
 
-  if (!email || !password || password.length < 6 || Buffer.byteLength(password) > 72 || !/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
+  if (!email || !password)
     throw new Error(
-      'Set CMS_BOOTSTRAP_ADMIN_EMAIL and a unique CMS_BOOTSTRAP_ADMIN_PASSWORD with at least six characters, including uppercase and lowercase letters, and at most 72 UTF-8 bytes.',
+      'Set CMS_BOOTSTRAP_ADMIN_EMAIL and CMS_BOOTSTRAP_ADMIN_PASSWORD.',
     );
-  }
+  if (await prisma.user.findUnique({ where: { email }, select: { id: true } }))
+    return;
+  validateNewPassword(password);
+  const passwordHash = await hashPassword(password);
 
-  const passwordHash = await hash(password, 12);
   await prisma.user.upsert({
     where: { email },
     update: {},

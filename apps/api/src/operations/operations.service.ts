@@ -18,9 +18,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
-import { hash } from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
+import { AccountEmailService } from '../auth/account-email.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { validateNewPassword } from '../auth/password-policy';
+import { hashPassword, validateNewPassword } from '../auth/password-policy';
 import { createTemporaryPassword } from '../auth/temporary-password';
 import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { ListQuery, pagination } from '../common/pagination';
@@ -76,7 +77,12 @@ const amendments = {
 };
 @Injectable()
 export class OperationsService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly accountEmail: AccountEmailService = new AccountEmailService(
+      db,
+    ),
+  ) {}
   allow(user: AuthenticatedUser, area: string, roles = ACCESS[area]) {
     if (
       !hasAnyRole(assignedRoles(user), ADMINS) &&
@@ -594,8 +600,14 @@ export class OperationsService {
     ]);
     const profile =
       data.role === 'PATIENT' ? {} : this.employeeProfileData(data);
-    const temporary = data.password == null ? createTemporaryPassword() : null;
-    const passwordHash = await hash(temporary?.password ?? data.password!, 12);
+    const temporary =
+      data.assisted && data.password == null ? createTemporaryPassword() : null;
+    const invitationPending = !temporary && data.password == null;
+    const passwordHash = await hashPassword(
+      temporary?.password ??
+        data.password ??
+        randomBytes(32).toString('base64url'),
+    );
     const employee = await this.transaction(
       user,
       'STAFF_CREATED',
@@ -611,15 +623,37 @@ export class OperationsService {
             additionalRoles,
             patientId: data.patientId,
             passwordHash,
+            invitationPending,
             temporaryPasswordExpiresAt: temporary?.temporaryPasswordExpiresAt,
             ...profile,
             ...(data.menuItems == null ? {} : { menuItems }),
           },
-          select: { id: true, email: true, role: true, additionalRoles: true },
+          select: {
+            id: true,
+            email: true,
+            role: true,
+            additionalRoles: true,
+            sessionVersion: true,
+            pendingEmail: true,
+          },
         });
       },
     );
-    return temporary ? { ...employee, ...temporary } : employee;
+    const { sessionVersion, pendingEmail, ...profileResult } = employee;
+    const delivered = invitationPending
+      ? await this.accountEmail
+          .sendLink(
+            { ...profileResult, sessionVersion, pendingEmail },
+            'INVITATION',
+          )
+          .catch(() => false)
+      : undefined;
+    return temporary
+      ? { ...profileResult, ...temporary }
+      : {
+          ...profileResult,
+          ...(invitationPending ? { invitationPending, delivered } : {}),
+        };
   }
   private async activePatient(
     tx: Prisma.TransactionClient,
@@ -854,47 +888,119 @@ export class OperationsService {
     };
   }
 
-  updateEmployee(id: string, data: UpdateEmployeeDto, user: AuthenticatedUser) {
+  async updateEmployee(
+    id: string,
+    data: UpdateEmployeeDto,
+    user: AuthenticatedUser,
+  ) {
     this.allow(user, 'staff', rolesFor('staff.update'));
     if (id === user.sub)
       throw new BadRequestException('You cannot edit your own account here.');
     if (!data.firstName.trim() || !data.lastName.trim())
       throw new BadRequestException('Employee names cannot be blank.');
-    return this.transaction(user, 'STAFF_UPDATED', async (tx) => {
+    const result = await this.transaction(user, 'STAFF_UPDATED', async (tx) => {
       const target = await this.manageableEmployee(tx, id, user);
+      const nextEmail = data.email.trim().toLowerCase();
+      if (nextEmail !== target.email) {
+        const alreadyUsed = await tx.user.findUnique({
+          where: { email: nextEmail },
+          select: { id: true },
+        });
+        if (alreadyUsed && alreadyUsed.id !== id)
+          throw new ConflictException('This email is already in use.');
+      }
+      const replaceInvitation =
+        target.invitationPending && nextEmail !== target.email;
       const profile =
         target.role === 'PATIENT' ? {} : this.employeeProfileData(data);
-      return tx.user.update({
-        where: { id },
-        data: {
-          firstName: data.firstName.trim(),
-          lastName: data.lastName.trim(),
-          email: data.email.trim().toLowerCase(),
-          ...profile,
-        },
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          lastName: true,
-          role: true,
-          active: true,
-          ...employeeProfile,
-        },
-      });
+      return tx.user
+        .update({
+          where: {
+            id,
+            ...(replaceInvitation
+              ? {
+                  invitationPending: true,
+                  sessionVersion: target.sessionVersion,
+                }
+              : {}),
+          },
+          data: {
+            firstName: data.firstName.trim(),
+            lastName: data.lastName.trim(),
+            ...(replaceInvitation
+              ? {
+                  email: nextEmail,
+                  pendingEmail: null,
+                  sessionVersion: { increment: 1 },
+                }
+              : {
+                  pendingEmail: nextEmail === target.email ? null : nextEmail,
+                }),
+            ...profile,
+          },
+          select: {
+            id: true,
+            email: true,
+            pendingEmail: true,
+            invitationPending: true,
+            sessionVersion: true,
+            firstName: true,
+            lastName: true,
+            role: true,
+            active: true,
+            ...employeeProfile,
+          },
+        })
+        .catch((error: unknown) => {
+          if (
+            replaceInvitation &&
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          )
+            throw new ConflictException(
+              'Account activation changed. Refresh and try again.',
+            );
+          throw error;
+        })
+        .then((employee) => ({ ...employee, replaceInvitation }));
     });
+    const {
+      sessionVersion,
+      invitationPending,
+      replaceInvitation,
+      ...profileResult
+    } = result;
+    if (replaceInvitation || profileResult.pendingEmail) {
+      const delivered = await this.accountEmail
+        .sendLink(
+          { ...profileResult, sessionVersion },
+          replaceInvitation ? 'INVITATION' : 'VERIFY',
+        )
+        .catch(() => false);
+      return {
+        ...profileResult,
+        ...(invitationPending ? { invitationPending } : {}),
+        delivered,
+      };
+    }
+    return profileResult;
   }
   async resetEmployeePassword(
     id: string,
     password: string | undefined,
     user: AuthenticatedUser,
+    assisted = false,
   ) {
     this.allow(user, 'staff', rolesFor('staff.update'));
     if (id === user.sub)
       throw new BadRequestException('You cannot reset your own password here.');
     if (password != null) validateNewPassword(password);
-    const temporary = password == null ? createTemporaryPassword() : null;
-    const passwordHash = await hash(temporary?.password ?? password!, 12);
+    const temporary =
+      assisted && password == null ? createTemporaryPassword() : null;
+    const invitationPending = !temporary && password == null;
+    const passwordHash = await hashPassword(
+      temporary?.password ?? password ?? randomBytes(32).toString('base64url'),
+    );
     const employee = await this.transaction(
       user,
       'STAFF_PASSWORD_RESET',
@@ -904,16 +1010,39 @@ export class OperationsService {
           where: { id },
           data: {
             passwordHash,
+            invitationPending,
+            temporaryPasswordClaimedAt: null,
             temporaryPasswordExpiresAt:
               temporary?.temporaryPasswordExpiresAt ?? null,
             temporaryPasswordFailures: 0,
             sessionVersion: { increment: 1 },
           },
-          select: { id: true, email: true, role: true, additionalRoles: true },
+          select: {
+            id: true,
+            email: true,
+            role: true,
+            additionalRoles: true,
+            sessionVersion: true,
+            pendingEmail: true,
+          },
         });
       },
     );
-    return temporary ? { ...employee, ...temporary } : employee;
+    const { sessionVersion, pendingEmail, ...profileResult } = employee;
+    const delivered = invitationPending
+      ? await this.accountEmail
+          .sendLink(
+            { ...profileResult, sessionVersion, pendingEmail },
+            'INVITATION',
+          )
+          .catch(() => false)
+      : undefined;
+    return temporary
+      ? { ...profileResult, ...temporary }
+      : {
+          ...profileResult,
+          ...(invitationPending ? { invitationPending, delivered } : {}),
+        };
   }
   reactivate(id: string, user: AuthenticatedUser) {
     this.allow(user, 'staff', rolesFor('staff.update'));

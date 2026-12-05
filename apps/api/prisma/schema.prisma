@@ -78,7 +78,17 @@ model User {
   email        String       @unique
   sessionVersion Int @default(0)
   passwordHash String
+  emailVerifiedAt DateTime?
+  pendingEmail String?
+  invitationPending Boolean @default(false)
+  mfaSecret String?
+  mfaEnrolledAt DateTime?
+  mfaChallengeHash String?
+  mfaLastStep Int?
+  mfaRecoveryHashes String[] @default([])
+  authEmailTokens AuthEmailToken[]
   temporaryPasswordExpiresAt DateTime?
+  temporaryPasswordClaimedAt DateTime?
   temporaryPasswordFailures Int @default(0)
   profilePhoto String?
   firstName    String
@@ -421,4 +431,21 @@ model PaymentReversal {
   actor User @relation(fields:[recordedBy],references:[id],onDelete:Restrict)
   createdAt DateTime @default(now())
   @@index([createdAt])
+}
+
+enum AuthEmailPurpose {
+  INVITATION
+  VERIFY
+  RESET
+}
+
+model AuthEmailToken {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose AuthEmailPurpose
+  digest String @unique
+  email String
+  sessionVersion Int
+  expiresAt DateTime
+  @@id([userId, purpose])
 }
