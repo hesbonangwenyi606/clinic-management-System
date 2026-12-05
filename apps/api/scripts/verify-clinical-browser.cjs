@@ -666,7 +666,7 @@ module.exports = async function verifyClinicalBrowser({
     await open(accountant.page, '/billing');
     const finance = row(accountant.page, invoice.id);
     await finance
-      .getByText('Reverse incorrect receipt', { exact: true })
+      .getByText('Correct recorded payment', { exact: true })
       .click();
     await finance
       .locator('[name=reason]')

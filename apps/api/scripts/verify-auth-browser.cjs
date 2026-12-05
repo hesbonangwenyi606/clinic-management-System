@@ -367,12 +367,74 @@ async function setPassword(page, link, value, notice) {
     await user.waitForURL(base + '/patients');
     await user.getByRole('heading', { name: 'Consultation Fee' }).waitFor();
 
-    await user.getByRole('button', { name: 'Close payment panel' }).click();
     user.off('request', observePayment);
     assert.deepEqual(paymentRequests, []);
     console.log(
       'PASS registration form and consultation-payment preview, with no provider request',
     );
+    if (process.env.CMS_TEST_DARAJA_FIXTURE_URL) {
+      const fixture = new URL(
+        '/synthetic-callback',
+        process.env.CMS_TEST_DARAJA_FIXTURE_URL,
+      );
+      assert.equal(fixture.hostname, '127.0.0.1');
+      await user.getByLabel('M-PESA Phone Number').fill('0712345678');
+      const [start] = await Promise.all([
+        user.waitForResponse(
+          (response) =>
+            response.url() === api + '/mpesa/consultation' &&
+            response.request().method() === 'POST',
+        ),
+        user.getByRole('button', { name: /Send STK Push/ }).click(),
+      ]);
+      assert.equal(start.status(), 201);
+      assert.equal((await start.json()).status, 'PENDING');
+      await user
+        .getByText('Awaiting payment confirmation', { exact: true })
+        .waitFor();
+      await user.reload();
+      await user
+        .getByText('Awaiting payment confirmation', { exact: true })
+        .waitFor();
+      const { token, body } = await fetch(fixture).then((response) =>
+        response.json(),
+      );
+      for (let repeat = 0; repeat < 2; repeat++) {
+        const callback = await fetch(api + '/mpesa/callback/' + token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        assert.equal(callback.status, 201);
+      }
+      await user.getByRole('heading', { name: 'Successfully paid' }).waitFor();
+      const matches = await request(
+        admin,
+        '/patients?search=Paymentpreview',
+        200,
+      );
+      assert.equal(
+        matches.items.filter((patient) => patient.firstName === 'Synthetic')
+          .length,
+        3,
+      );
+      const invoices = await request(admin, '/operations/invoices', 200);
+      assert.equal(
+        invoices
+          .flatMap((invoice) => invoice.payments)
+          .filter(
+            (payment) =>
+              payment.reference === 'SYNBROWSER123' &&
+              payment.amountCents === 10000,
+          ).length,
+        1,
+      );
+      console.log(
+        'PASS browser consultation prompt, refresh recovery, duplicate Daraja fixture callback and settled receipt',
+      );
+    } else {
+      await user.getByRole('button', { name: 'Close payment panel' }).click();
+    }
     const parallelTab = await user.context().newPage();
     await parallelTab.goto(base + '/patients');
     await parallelTab.getByRole('heading', { name: 'Patient Desk' }).waitFor();
@@ -630,6 +692,24 @@ async function setPassword(page, link, value, notice) {
       await page.waitForURL(base + '/dashboard');
       return { page, id: actor.id };
     };
+    await require('./verify-financial-browser.cjs')({
+      admin,
+      base,
+      api,
+      request,
+      patient,
+      portal,
+    });
+    await login(user, newEmail, password);
+    await require('./verify-reconciliation-browser.cjs')({
+      admin,
+      reception: user,
+      base,
+      api,
+      request,
+      patient,
+      portal,
+    });
     await require('./verify-clinical-browser.cjs')({
       admin,
       base,

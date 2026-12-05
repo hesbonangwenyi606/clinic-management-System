@@ -1179,6 +1179,57 @@ async function main() {
       firstName: 'Forbidden',
       lastName: 'Write',
     });
+    const worklist = await request(admin, 'GET', '/mpesa/reconciliation', 200);
+    assert.ok(Array.isArray(worklist));
+    const reconciliationPath = '/mpesa/reconciliation/' + randomUUID();
+    await request(reception, 'GET', '/mpesa/reconciliation', 403);
+    await request(reception, 'POST', reconciliationPath, 403);
+    await request(clinicians[0], 'GET', '/mpesa/reconciliation', 403);
+    await request(clinicAdmin, 'GET', '/mpesa/reconciliation', 200);
+    await request(clinicAdmin, 'POST', reconciliationPath, 400);
+    await request(reception, 'GET', reconciliationPath, 403);
+    for (const action of ['apply-evidence', 'associate-patient', 'findings']) {
+      await request(
+        reception,
+        'POST',
+        reconciliationPath + '/' + action,
+        403,
+        {},
+      );
+    }
+    await request(reception, 'GET', '/mpesa/reconciliation/evidence', 403);
+    await request(reception, 'POST', '/mpesa/reconciliation/evidence', 403, {});
+    await request(
+      reception,
+      'GET',
+      '/patients/reconciliation-directory?search=Synthetic',
+      403,
+    );
+    const eligiblePatient = await db.patient.findUniqueOrThrow({
+      where: { id: otherPatientId },
+    });
+    const reconciliationDirectory = await request(
+      clinicAdmin,
+      'GET',
+      '/patients/reconciliation-directory?search=' +
+        eligiblePatient.patientNumber,
+      200,
+    );
+    assert.ok(
+      reconciliationDirectory.items.some(
+        (entry) => entry.id === eligiblePatient.id,
+      ),
+    );
+    for (const entry of reconciliationDirectory.items) {
+      assert.deepEqual(Object.keys(entry).sort(), [
+        'dateOfBirth',
+        'firstName',
+        'id',
+        'lastName',
+        'patientNumber',
+      ]);
+    }
+
     console.log(
       `${checks} live permission checks passed (${checks - confidentialityChecks - 1} baseline, ${confidentialityChecks + 1} confidentiality), including role changes on existing sessions.`,
     );

@@ -10,7 +10,10 @@ function service(tx = {}) {
     create: async ({ data }) => audits.push(data),
   };
   return {
-    service: operationsFixture({ $transaction: async (fn) => fn(tx) }),
+    service: operationsFixture({
+      payment: { findUnique: async () => null },
+      $transaction: async (fn) => fn(tx),
+    }),
     audits,
   };
 }
@@ -74,9 +77,12 @@ test('overpayment is rejected before writing a payment', async () => {
       }),
     },
   });
-  await assert.rejects(s.payment('i', { amountCents: 4001 }, user()), {
-    status: 400,
-  });
+  await assert.rejects(
+    s.payment('i', { amountCents: 4001, reference: 'r' }, user()),
+    {
+      status: 409,
+    },
+  );
   assert.equal(audits.length, 0);
 });
 test('partial payment is saved with its actor and audit', async () => {
@@ -792,7 +798,10 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
       groupBy: capture('payments', [
         { method: 'CASH', _sum: { amountCents: 3000 } },
       ]),
-      aggregate: capture('allPayments', { _sum: { amountCents: 25000 } }),
+      aggregate: (args) =>
+        args.where.reversal
+          ? capture('reversals', { _sum: { amountCents: 1000 } })(args)
+          : capture('allPayments', { _sum: { amountCents: 25000 } })(args),
     },
     stockItem: { findMany: capture('stock', []) },
     labOrder: { count: capture('labs', 1) },
@@ -813,6 +822,8 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
   assert.equal(result.billedCents, 10000);
   assert.equal(result.collectedCents, 3000);
   assert.equal(result.expensesCents, 500);
+  assert.equal(result.reversalCents, 1000);
+  assert.equal(result.recordedNetLessExpensesCents, 1500);
   assert.equal(result.outstandingCents, 25000);
   assert.equal(result.patientsServed, 2);
   const call = (name) => calls.find((c) => c.name === name).args;

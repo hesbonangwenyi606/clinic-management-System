@@ -132,13 +132,43 @@ test('HTTP authorization, amendments, reversals and concurrent bed admission', a
       { amountCents: 10000, method: 'CASH', reference: randomUUID() },
       user,
     );
-    await flows.reverse(payment.id, 'Receipt entered incorrectly', user);
+    // Nairobi midnight separates the original posting from its correction.
+    const originalTime = new Date('2020-01-31T20:59:59Z');
+    const correctionTime = new Date('2020-01-31T21:00:00Z');
+    await db.payment.update({
+      where: { id: payment.id },
+      data: { createdAt: originalTime },
+    });
+    const correction = await flows.reverse(
+      payment.id,
+      'Receipt entered incorrectly',
+      user,
+    );
+    await db.paymentReversal.update({
+      where: { id: correction.id },
+      data: { createdAt: correctionTime },
+    });
+    const originalPeriod = await ops.reports(user, {
+      from: '2020-01-31',
+      to: '2020-01-31',
+    });
+    const correctionPeriod = await ops.reports(user, {
+      from: '2020-02-01',
+      to: '2020-02-01',
+    });
+    assert.equal(originalPeriod.collectedCents, 10000);
+    assert.equal(originalPeriod.reversalCents, 0);
+    assert.equal(correctionPeriod.collectedCents, 0);
+    assert.equal(correctionPeriod.reversalCents, 10000);
+    assert.equal(correctionPeriod.netRecordedCents, -10000);
     await assert.rejects(
       flows.reverse(payment.id, 'Duplicate reversal', user),
       { status: 409 },
     );
     const report = await ops.reports(user);
-    assert.equal(report.collectedCents, 0);
+    assert.equal(report.collectedCents, 10000);
+    assert.equal(report.reversalCents, 10000);
+    assert.equal(report.netRecordedCents, 0);
     assert.equal(report.outstandingCents, 10000);
     await ops.payment(
       invoice.id,
