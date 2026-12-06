@@ -26,6 +26,7 @@ import {
 import { issueSession } from './session';
 import { validateProfilePhoto } from './profile-photo';
 import { PrismaService } from '../prisma/prisma.service';
+import { auditContext } from '../prisma/audit-event';
 type Challenge = {
   purpose: string;
   sub: string;
@@ -206,6 +207,7 @@ export class AuthService {
       if (!changed.count) throw invalid();
       await tx.auditLog.create({
         data: {
+          ...auditContext(user.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE'),
           userId: user.id,
           entityId: user.id,
           entityType: 'User',
@@ -253,6 +255,7 @@ export class AuthService {
         throw new ConflictException('Account changed. Sign in again.');
       await tx.auditLog.create({
         data: {
+          ...auditContext(user.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE'),
           userId: id,
           entityId: id,
           entityType: 'User',
@@ -265,6 +268,7 @@ export class AuthService {
   private async session(user: User, mfa: boolean) {
     await this.prisma.auditLog.create({
       data: {
+        ...auditContext(user.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE'),
         userId: user.id,
         action: 'AUTH_LOGIN',
         entityType: 'User',
@@ -304,17 +308,21 @@ export class AuthService {
     if (!payload.sub || (payload.purpose && payload.purpose !== 'session'))
       return;
     await this.prisma.$transaction(async (tx) => {
-      const changed = await tx.user.updateMany({
+      const [account] = await tx.user.updateManyAndReturn({
         where: { id: payload.sub, sessionVersion: payload.sessionVersion ?? 0 },
         data: { sessionVersion: { increment: 1 } },
+        select: { id: true, role: true },
       });
-      if (changed.count)
+      if (account)
         await tx.auditLog.create({
           data: {
-            userId: payload.sub,
+            ...auditContext(
+              account.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE',
+            ),
+            userId: account.id,
             action: 'AUTH_LOGOUT',
             entityType: 'User',
-            entityId: payload.sub,
+            entityId: account.id,
           },
         });
     });
@@ -376,6 +384,7 @@ export class AuthService {
         throw new ConflictException('Account changed. Sign in and try again.');
       await tx.auditLog.create({
         data: {
+          ...auditContext(user.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE'),
           userId: id,
           action: 'AUTH_PASSWORD_CHANGED',
           entityType: 'User',
@@ -388,10 +397,23 @@ export class AuthService {
 
   async updateProfile(userId: string, photo: string | null) {
     const profilePhoto = validateProfilePhoto(photo);
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: { profilePhoto },
-      select: { profilePhoto: true },
+    return this.prisma.$transaction(async (tx) => {
+      const account = await tx.user.update({
+        where: { id: userId },
+        data: { profilePhoto },
+        select: { role: true, profilePhoto: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          ...auditContext(account.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE'),
+          userId,
+          action: 'AUTH_PROFILE_UPDATED',
+          entityType: 'User',
+          entityId: userId,
+          changedFields: ['profilePhoto'],
+        },
+      });
+      return { profilePhoto: account.profilePhoto };
     });
   }
 

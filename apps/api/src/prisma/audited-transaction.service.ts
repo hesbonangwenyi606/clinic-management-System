@@ -4,8 +4,9 @@ import {
   Module,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from './prisma.service';
+import { auditContext } from './audit-event';
 import { AuthenticatedUser } from '../auth/auth.types';
 
 @Injectable()
@@ -15,6 +16,14 @@ export class AuditedTransaction {
     user: AuthenticatedUser,
     action: string,
     work: (tx: Prisma.TransactionClient) => Promise<T>,
+    describe?: (result: T) => {
+      entityType?: string;
+      entityId?: string;
+      patientId?: string;
+      changedFields?: string[];
+      previousRoles?: UserRole[];
+      resultingRoles?: UserRole[];
+    },
   ): Promise<T> {
     try {
       return await this.db.$transaction(
@@ -22,10 +31,12 @@ export class AuditedTransaction {
           const result = await work(tx);
           await tx.auditLog.create({
             data: {
+              ...auditContext(user.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE'),
               userId: user.sub,
               action,
               entityType: action.split('_')[0],
-              entityId: (result as { id?: string }).id ?? user.sub,
+              entityId: (result as { id?: string } | null)?.id ?? user.sub,
+              ...describe?.(result),
             },
           });
           return result;

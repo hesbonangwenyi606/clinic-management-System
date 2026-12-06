@@ -145,24 +145,44 @@ export class EmployeesService {
     const [role, ...additionalRoles] = this.staffRoles(
       typeof requested === 'string' ? [requested] : requested,
     );
-    return this.audit.run(user, 'STAFF_ROLE_CHANGED', async (tx) => {
-      const target = await tx.user.findUnique({ where: { id } });
-      if (!target) throw new NotFoundException('Staff member was not found.');
-      if (target.role === 'PATIENT' || target.role === 'SUPER_ADMIN')
-        throw new ForbiddenException('This account role cannot be changed.');
-      if (
-        user.role !== 'SUPER_ADMIN' &&
-        (target.role === 'CLINIC_ADMIN' || role === 'CLINIC_ADMIN')
+    return this.audit
+      .run(
+        user,
+        'STAFF_ROLE_CHANGED',
+        async (tx) => {
+          const target = await tx.user.findUnique({ where: { id } });
+          if (!target)
+            throw new NotFoundException('Staff member was not found.');
+          if (target.role === 'PATIENT' || target.role === 'SUPER_ADMIN')
+            throw new ForbiddenException(
+              'This account role cannot be changed.',
+            );
+          if (
+            user.role !== 'SUPER_ADMIN' &&
+            (target.role === 'CLINIC_ADMIN' || role === 'CLINIC_ADMIN')
+          )
+            throw new ForbiddenException(
+              'Only a super administrator can assign or manage clinic administrators.',
+            );
+          const employee = await tx.user.update({
+            where: { id },
+            data: { role, additionalRoles },
+            select: { id: true, role: true, additionalRoles: true },
+          });
+          return {
+            employee,
+            previousRoles: [target.role, ...target.additionalRoles],
+          };
+        },
+        ({ employee, previousRoles }) => ({
+          entityType: 'User',
+          entityId: employee.id,
+          changedFields: ['role', 'additionalRoles'],
+          previousRoles,
+          resultingRoles: [employee.role, ...employee.additionalRoles],
+        }),
       )
-        throw new ForbiddenException(
-          'Only a super administrator can assign or manage clinic administrators.',
-        );
-      return tx.user.update({
-        where: { id },
-        data: { role, additionalRoles },
-        select: { id: true, role: true, additionalRoles: true },
-      });
-    });
+      .then(({ employee }) => employee);
   }
   private async manageableEmployee(
     tx: Prisma.TransactionClient,
@@ -348,78 +368,98 @@ export class EmployeesService {
       throw new BadRequestException('You cannot edit your own account here.');
     if (!data.firstName.trim() || !data.lastName.trim())
       throw new BadRequestException('Employee names cannot be blank.');
-    const result = await this.audit.run(user, 'STAFF_UPDATED', async (tx) => {
-      const target = await this.manageableEmployee(tx, id, user);
-      const nextEmail = data.email.trim().toLowerCase();
-      if (nextEmail !== target.email) {
-        const alreadyUsed = await tx.user.findUnique({
-          where: { email: nextEmail },
-          select: { id: true },
-        });
-        if (alreadyUsed && alreadyUsed.id !== id)
-          throw new ConflictException('This email is already in use.');
-      }
-      const replaceInvitation =
-        target.invitationPending && nextEmail !== target.email;
-      const profile =
-        target.role === 'PATIENT' ? {} : this.employeeProfileData(data);
-      return tx.user
-        .update({
-          where: {
-            id,
-            ...(replaceInvitation
-              ? {
-                  invitationPending: true,
-                  sessionVersion: target.sessionVersion,
-                }
-              : {}),
-          },
-          data: {
-            firstName: data.firstName.trim(),
-            lastName: data.lastName.trim(),
-            ...(replaceInvitation
-              ? {
-                  email: nextEmail,
-                  pendingEmail: null,
-                  sessionVersion: { increment: 1 },
-                }
-              : {
-                  pendingEmail: nextEmail === target.email ? null : nextEmail,
-                }),
-            ...profile,
-          },
-          select: {
-            id: true,
-            email: true,
-            pendingEmail: true,
-            invitationPending: true,
-            sessionVersion: true,
-            firstName: true,
-            lastName: true,
-            role: true,
-            active: true,
-            ...employeeProfile,
-          },
-        })
-        .catch((error: unknown) => {
-          if (
-            replaceInvitation &&
-            error instanceof Prisma.PrismaClientKnownRequestError &&
-            error.code === 'P2025'
-          )
-            throw new ConflictException(
-              'Account activation changed. Refresh and try again.',
-            );
-          throw error;
-        })
-        .then((employee) => ({ ...employee, replaceInvitation }));
-    });
-    const {
-      sessionVersion,
-      invitationPending,
-      replaceInvitation,
-      ...profileResult
-    } = result;
+    const { employee, replaceInvitation } = await this.audit.run(
+      user,
+      'STAFF_UPDATED',
+      async (tx) => {
+        const target = await this.manageableEmployee(tx, id, user);
+        const nextEmail = data.email.trim().toLowerCase();
+        if (nextEmail !== target.email) {
+          const alreadyUsed = await tx.user.findUnique({
+            where: { email: nextEmail },
+            select: { id: true },
+          });
+          if (alreadyUsed && alreadyUsed.id !== id)
+            throw new ConflictException('This email is already in use.');
+        }
+        const replaceInvitation =
+          target.invitationPending && nextEmail !== target.email;
+        const profile =
+          target.role === 'PATIENT' ? {} : this.employeeProfileData(data);
+        const employee = await tx.user
+          .update({
+            where: {
+              id,
+              ...(replaceInvitation
+                ? {
+                    invitationPending: true,
+                    sessionVersion: target.sessionVersion,
+                  }
+                : {}),
+            },
+            data: {
+              firstName: data.firstName.trim(),
+              lastName: data.lastName.trim(),
+              ...(replaceInvitation
+                ? {
+                    email: nextEmail,
+                    pendingEmail: null,
+                    sessionVersion: { increment: 1 },
+                  }
+                : {
+                    pendingEmail: nextEmail === target.email ? null : nextEmail,
+                  }),
+              ...profile,
+            },
+            select: {
+              id: true,
+              email: true,
+              pendingEmail: true,
+              invitationPending: true,
+              sessionVersion: true,
+              firstName: true,
+              lastName: true,
+              role: true,
+              active: true,
+              ...employeeProfile,
+            },
+          })
+          .catch((error: unknown) => {
+            if (
+              replaceInvitation &&
+              error instanceof Prisma.PrismaClientKnownRequestError &&
+              error.code === 'P2025'
+            )
+              throw new ConflictException(
+                'Account activation changed. Refresh and try again.',
+              );
+            throw error;
+          });
+        const changedFields = [
+          ...(target.firstName !== employee.firstName ? ['firstName'] : []),
+          ...(target.lastName !== employee.lastName ? ['lastName'] : []),
+          ...(target.email !== employee.email ||
+          target.pendingEmail !== employee.pendingEmail
+            ? ['email']
+            : []),
+          ...(Object.hasOwn(profile, 'employeeIdNumber') &&
+          target.employeeIdNumber !== employee.employeeIdNumber
+            ? ['employeeIdNumber']
+            : []),
+          ...(Object.hasOwn(profile, 'employeeContact') &&
+          target.employeeContact !== employee.employeeContact
+            ? ['employeeContact']
+            : []),
+        ];
+        return { employee, replaceInvitation, changedFields };
+      },
+      ({ employee, changedFields }) => ({
+        entityType: 'User',
+        entityId: employee.id,
+        changedFields,
+      }),
+    );
+    const { sessionVersion, invitationPending, ...profileResult } = employee;
     if (replaceInvitation || profileResult.pendingEmail) {
       const delivered = await this.accountEmail
         .sendLink(

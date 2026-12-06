@@ -27,7 +27,7 @@ export class VisitsController {
   @Get()
   @Roles(...(rolesFor('visits.read') as UserRole[]))
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: ListQuery) {
-    return this.visits.list(query.status, assignedRoles(user), query);
+    return this.visits.list(query.status, assignedRoles(user), query, user.sub);
   }
   @Get('summary')
   @Roles(...(rolesFor('visits.read') as UserRole[]))
@@ -47,7 +47,7 @@ export class VisitsController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.visits.history(id, assignedRoles(user));
+    return this.visits.history(id, assignedRoles(user), user.sub);
   }
 
   @Delete(':id')

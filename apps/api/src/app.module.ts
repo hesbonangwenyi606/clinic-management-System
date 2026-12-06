@@ -11,9 +11,10 @@ import { VisitsModule } from './visits/visits.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { HealthController } from './health.controller';
 import { MpesaModule } from './mpesa/mpesa.module';
+import { PrivacyModule } from './privacy/privacy.module';
 
 @Module({
-  controllers:[HealthController],
+  controllers: [HealthController],
   imports: [
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     PrismaModule,
@@ -23,6 +24,7 @@ import { MpesaModule } from './mpesa/mpesa.module';
     OperationsModule,
     WorkflowsModule,
     MpesaModule,
+    PrivacyModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

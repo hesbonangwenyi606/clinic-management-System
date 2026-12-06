@@ -16,6 +16,7 @@ import {
 } from '@cms/access';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditedTransaction } from '../prisma/audited-transaction.service';
+import { auditContext } from '../prisma/audit-event';
 import { openVisit } from '../visits/open-visit';
 import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { ListQuery, pagination } from '../common/pagination';
@@ -103,12 +104,12 @@ export class WorkflowsService {
       tx.bed.create({ data, select: bedSelect }),
     );
   }
-  admissions(query: ListQuery, user: AuthenticatedUser) {
+  async admissions(query: ListQuery, user: AuthenticatedUser) {
     const { skip, take, search } = pagination(query);
     if (query.status && !['ACTIVE', 'DISCHARGED'].includes(query.status))
       throw new BadRequestException('Invalid admission status.');
     const clinical = canPerform(assignedRoles(user), 'visits.chart');
-    return this.db.admission.findMany({
+    const admissions = await this.db.admission.findMany({
       where: {
         dischargedAt: query.status === 'DISCHARGED' ? { not: null } : null,
         ...(search
@@ -136,6 +137,7 @@ export class WorkflowsService {
           select: {
             id: true,
             visitNumber: true,
+            patientId: true,
             status: true,
             patient: { select: patientIdentitySelect },
           },
@@ -149,6 +151,24 @@ export class WorkflowsService {
       skip,
       take,
     });
+    if (clinical && admissions.length) {
+      await this.db.auditLog.createMany({
+        data: admissions.map((admission) => ({
+          ...auditContext('EMPLOYEE'),
+          userId: user.sub,
+          action: 'ADMISSION_VIEWED',
+          entityType: 'Admission',
+          entityId: admission.id,
+          patientId: admission.visit.patientId,
+        })),
+      });
+    }
+    return admissions.map(
+      ({ visit: { patientId: _patientId, ...visit }, ...admission }) => ({
+        ...admission,
+        visit,
+      }),
+    );
   }
   private async availableBed(tx: Prisma.TransactionClient, id: string) {
     const bed = await tx.bed.findUnique({
@@ -371,58 +391,66 @@ export class WorkflowsService {
       });
     });
   }
-  chart(id: string, user: AuthenticatedUser) {
+  async chart(id: string, user: AuthenticatedUser) {
     const roles = assignedRoles(user);
     if (!canPerform(roles, 'visits.chart')) throw new ForbiddenException();
-    return this.audit.run(user, 'CHART_VIEWED', async (tx) => {
-      const record = await tx.visit.findUnique({
-        where: { id },
-        select: {
-          ...visitSummarySelect,
-          reason: true,
-          patient: {
-            select: {
-              ...patientIdentitySelect,
-              dateOfBirth: true,
-              allergies: true,
-              medicalAlerts: true,
+    const { patientId, ...chart } = await this.audit.run(
+      user,
+      'CHART_VIEWED',
+      async (tx) => {
+        const record = await tx.visit.findUnique({
+          where: { id },
+          select: {
+            ...visitSummarySelect,
+            patientId: true,
+            reason: true,
+            patient: {
+              select: {
+                ...patientIdentitySelect,
+                dateOfBirth: true,
+                allergies: true,
+                medicalAlerts: true,
+              },
             },
-          },
-          careEntries: {
-            where: { department: { in: careDepartmentsFor(roles) } },
-            select: { ...careEntrySelect, amendments },
-            orderBy: { createdAt: 'asc' },
-          },
-          labOrders: canPerform(roles, 'labs.read')
-            ? {
-                select: { ...labOrderSelect, amendments },
-                orderBy: { createdAt: 'asc' },
-              }
-            : false,
-          prescriptions: canPerform(roles, 'prescriptions.read')
-            ? {
-                select: {
-                  ...prescriptionSelect,
-                  stockItem: { select: { name: true } },
+            careEntries: {
+              where: { department: { in: careDepartmentsFor(roles) } },
+              select: { ...careEntrySelect, amendments },
+              orderBy: { createdAt: 'asc' },
+            },
+            labOrders: canPerform(roles, 'labs.read')
+              ? {
+                  select: { ...labOrderSelect, amendments },
+                  orderBy: { createdAt: 'asc' },
+                }
+              : false,
+            prescriptions: canPerform(roles, 'prescriptions.read')
+              ? {
+                  select: {
+                    ...prescriptionSelect,
+                    stockItem: { select: { name: true } },
+                  },
+                  orderBy: { createdAt: 'asc' },
+                }
+              : false,
+            admission: {
+              select: {
+                ...admissionSelect,
+                dischargeSummary: true,
+                bed: { select: { ward: true, name: true } },
+                events: {
+                  orderBy: { createdAt: 'asc' },
+                  select: { ...admissionEventSelect, details: true },
                 },
-                orderBy: { createdAt: 'asc' },
-              }
-            : false,
-          admission: {
-            select: {
-              ...admissionSelect,
-              dischargeSummary: true,
-              bed: { select: { ward: true, name: true } },
-              events: {
-                orderBy: { createdAt: 'asc' },
-                select: { ...admissionEventSelect, details: true },
               },
             },
           },
-        },
-      });
-      if (!record) throw new NotFoundException('Visit was not found.');
-      return record;
-    });
+        });
+        if (!record) throw new NotFoundException('Visit was not found.');
+        return record;
+      },
+      (record) => ({ entityType: 'Visit', patientId: record.patientId }),
+    );
+    void patientId;
+    return chart;
   }
 }

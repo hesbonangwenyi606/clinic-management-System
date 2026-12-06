@@ -45,6 +45,7 @@ import { MedicationStockService } from '../inventory/medication-stock.service';
 import { PatientPortalService } from '../portal/patient-portal.service';
 import { OperationalReportsService } from '../reports/operational-reports.service';
 import { OperationsDirectoryService } from './operations-directory.service';
+import { AuditQuery } from './audit-query';
 @Controller('operations')
 @ServiceAuthorized()
 export class OperationsController {
@@ -67,32 +68,50 @@ export class OperationsController {
   ) {
     return this.billingOperationsService.expense(d, u);
   }
-  @Get('reports') reports(
+  @Get('reports') async reports(
     @CurrentUser() u: AuthenticatedUser,
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('status') status?: string,
     @Query('department') department?: string,
     @Query('method') method?: string,
+    @Query('export') exportIntent?: string,
   ) {
-    return this.operationalReportsService.reports(u, {
+    const report = await this.operationalReportsService.reports(u, {
       from,
       to,
       status,
       department,
       method,
     });
+    if (exportIntent === 'csv')
+      await this.operationalReportsService.recordExportRetrieval(
+        u,
+        'FINANCIAL_CSV',
+      );
+    return report;
   }
   @Get('dashboard') dashboard(@CurrentUser() u: AuthenticatedUser) {
     return this.operationalReportsService.dashboard(u);
   }
-  @Get('patient-flow') patientFlow(
+  @Get('patient-flow') async patientFlow(
     @CurrentUser() u: AuthenticatedUser,
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('status') status?: string,
+    @Query('export') exportIntent?: string,
   ) {
-    return this.operationalReportsService.patientFlow(u, { from, to, status });
+    const flow = await this.operationalReportsService.patientFlow(u, {
+      from,
+      to,
+      status,
+    });
+    if (exportIntent === 'pdf')
+      await this.operationalReportsService.recordExportRetrieval(
+        u,
+        'PATIENT_FLOW_PDF',
+      );
+    return flow;
   }
   @Get('role-access/:role') roleAccess(
     @Param('role') role: string,
@@ -121,6 +140,20 @@ export class OperationsController {
   ) {
     return this.employeesService.updateRoleAccess(role, d.menuItems, u);
   }
+  @Get('audit-events') auditEvents(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: AuditQuery,
+  ) {
+    return this.directory.auditEvents(user, query);
+  }
+
+  @Get('audit-events/:id') auditEvent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.directory.auditEvent(user, id);
+  }
+
   @Get(':area') list(
     @Param('area') area: string,
     @CurrentUser() u: AuthenticatedUser,

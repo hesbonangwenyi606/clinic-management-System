@@ -1,3 +1,4 @@
+import { auditContext } from '../prisma/audit-event';
 import {
   ForbiddenException,
   Injectable,
@@ -122,6 +123,16 @@ export class PatientPortalService {
       throw new NotFoundException(
         'No patient record is linked to this account.',
       );
+    await this.db.auditLog.create({
+      data: {
+        ...auditContext('PATIENT'),
+        userId: user.sub,
+        action: 'PORTAL_RECORD_VIEWED',
+        entityType: 'Patient',
+        entityId: account.patientId,
+        patientId: account.patientId,
+      },
+    });
     return { ...record, nextAppointment: nextAppointment?.scheduledAt ?? null };
   }
 }

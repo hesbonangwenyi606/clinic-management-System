@@ -1,3 +1,4 @@
+import { auditContext } from '../prisma/audit-event';
 import {
   ADMIN_ROLES,
   canPerform,
@@ -21,6 +22,17 @@ import { allowOperation } from '../auth/operations-access';
 @Injectable()
 export class OperationalReportsService {
   constructor(private readonly db: PrismaService) {}
+  async recordExportRetrieval(user: AuthenticatedUser, resource: string) {
+    await this.db.auditLog.create({
+      data: {
+        ...auditContext('EMPLOYEE'),
+        userId: user.sub,
+        action: 'REPORT_EXPORT_DATA_RETRIEVED',
+        entityType: 'Report',
+        entityId: resource,
+      },
+    });
+  }
   async patientFlow(user: AuthenticatedUser, input: ReportFilters) {
     allowOperation(user, 'reports');
     if (!input.from || !input.to)

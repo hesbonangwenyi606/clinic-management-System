@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { AuthEmailPurpose, Prisma, User } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
+import { auditContext } from '../prisma/audit-event';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashPassword, validateNewPassword } from './password-policy';
 
@@ -114,10 +115,20 @@ export class AccountEmailService {
       sessionVersion: user.sessionVersion,
       expiresAt: new Date(Date.now() + minutes * 60_000),
     };
-    await this.db.authEmailToken.upsert({
-      where: { userId_purpose: { userId: user.id, purpose } },
-      create: { userId: user.id, purpose, ...data },
-      update: data,
+    await this.db.$transaction(async (tx) => {
+      await tx.authEmailToken.upsert({
+        where: { userId_purpose: { userId: user.id, purpose } },
+        create: { userId: user.id, purpose, ...data },
+        update: data,
+      });
+      await tx.auditLog.create({
+        data: {
+          ...auditContext('SYSTEM'),
+          action: `AUTH_${purpose}_LINK_ISSUED`,
+          entityType: 'User',
+          entityId: user.id,
+        },
+      });
     });
     const link = new URL(config.url);
     link.hash = new URLSearchParams({
@@ -245,6 +256,7 @@ export class AccountEmailService {
       if (!changed.count) throw invalid();
       await tx.auditLog.create({
         data: {
+          ...auditContext(user.role === 'PATIENT' ? 'PATIENT' : 'EMPLOYEE'),
           userId: user.id,
           entityId: user.id,
           entityType: 'User',

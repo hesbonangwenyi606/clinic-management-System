@@ -1,3 +1,4 @@
+import { auditContext } from '../prisma/audit-event';
 import {
   BadRequestException,
   ConflictException,
@@ -37,7 +38,12 @@ const ALLOWED_TRANSITIONS: Record<VisitStatus, VisitStatus[]> = {
 export class VisitsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(statusValue?: string, role?: RoleSet, query: ListQuery = {}) {
+  async list(
+    statusValue?: string,
+    roles?: RoleSet,
+    query: ListQuery = {},
+    actorId?: string,
+  ) {
     const { skip, take, search } = pagination(query);
     let status: VisitStatus | undefined;
     if (statusValue) {
@@ -49,7 +55,8 @@ export class VisitsService {
       }
       if (statusValue !== 'OPEN') status = statusValue as VisitStatus;
     }
-    return this.prisma.visit.findMany({
+    const clinical = !!roles && canPerform(roles, 'visits.chart');
+    const visits = await this.prisma.visit.findMany({
       where: {
         archivedAt: null,
         status:
@@ -77,16 +84,29 @@ export class VisitsService {
       take,
       select: {
         ...visitSummarySelect,
-        reason: !!role && canPerform(role, 'visits.chart'),
+        reason: clinical,
         patient: {
           select: {
             ...patientIdentitySelect,
             id: true,
-            phone: !!role && canPerform(role, 'patients.read'),
+            phone: !!roles && canPerform(roles, 'patients.read'),
           },
         },
       },
     });
+    if (actorId && clinical && visits.length) {
+      await this.prisma.auditLog.createMany({
+        data: visits.map((visit) => ({
+          ...auditContext('EMPLOYEE'),
+          userId: actorId,
+          action: 'VISIT_SUMMARY_VIEWED',
+          entityType: 'Visit',
+          entityId: visit.id,
+          patientId: visit.patient.id,
+        })),
+      });
+    }
+    return visits;
   }
   async summary() {
     const [active, waiting] = await this.prisma.$transaction(
@@ -109,13 +129,14 @@ export class VisitsService {
     return { active, waiting };
   }
 
-  async history(id: string, roles: RoleSet = []) {
+  async history(id: string, roles: RoleSet = [], actorId?: string) {
     const visit = await this.prisma.visit.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, patientId: true },
     });
     if (!visit) throw new NotFoundException('Visit was not found.');
-    return this.prisma.workflowEvent.findMany({
+    const clinical = canPerform(roles, 'visits.chart');
+    const events = await this.prisma.workflowEvent.findMany({
       where: { visitId: id },
       orderBy: { changedAt: 'asc' },
       select: {
@@ -123,10 +144,23 @@ export class VisitsService {
         fromStatus: true,
         toStatus: true,
         changedAt: true,
-        note: canPerform(roles, 'visits.chart'),
+        note: clinical,
         changedBy: { select: { firstName: true, lastName: true } },
       },
     });
+    if (actorId && clinical && events.some((event) => event.note)) {
+      await this.prisma.auditLog.create({
+        data: {
+          ...auditContext('EMPLOYEE'),
+          userId: actorId,
+          action: 'VISIT_HISTORY_VIEWED',
+          entityType: 'Visit',
+          entityId: id,
+          patientId: visit.patientId,
+        },
+      });
+    }
+    return events;
   }
 
   private mutate<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
@@ -179,6 +213,7 @@ export class VisitsService {
       });
       await tx.auditLog.create({
         data: {
+          ...auditContext('EMPLOYEE'),
           userId,
           action: 'VISIT_UPDATED',
           entityType: 'Visit',
@@ -228,6 +263,7 @@ export class VisitsService {
         });
         await tx.auditLog.create({
           data: {
+            ...auditContext('EMPLOYEE'),
             userId,
             action: 'VISIT_ARCHIVED',
             entityType: 'Visit',
@@ -239,6 +275,7 @@ export class VisitsService {
       await tx.visit.delete({ where: { id } });
       await tx.auditLog.create({
         data: {
+          ...auditContext('EMPLOYEE'),
           userId,
           action: 'VISIT_DELETED',
           entityType: 'Visit',
@@ -285,6 +322,7 @@ export class VisitsService {
         });
         await transaction.auditLog.create({
           data: {
+            ...auditContext('EMPLOYEE'),
             userId,
             action: 'VISIT_CREATED',
             entityType: 'Visit',
@@ -354,6 +392,7 @@ export class VisitsService {
       });
       await transaction.auditLog.create({
         data: {
+          ...auditContext('EMPLOYEE'),
           userId,
           action: 'VISIT_STATUS_CHANGED',
           entityType: 'Visit',

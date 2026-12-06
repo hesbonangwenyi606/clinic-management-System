@@ -1,3 +1,4 @@
+import { auditContext } from '../prisma/audit-event';
 import {
   BadRequestException,
   ConflictException,
@@ -198,6 +199,7 @@ export class PatientsService {
     if (userId)
       await this.prisma.auditLog.create({
         data: {
+          ...auditContext('EMPLOYEE'),
           userId,
           action: 'PATIENT_VIEWED',
           entityType: 'Patient',
@@ -254,6 +256,7 @@ export class PatientsService {
     });
     await transaction.auditLog.create({
       data: {
+        ...auditContext('EMPLOYEE'),
         userId,
         action: 'PATIENT_CREATED',
         entityType: 'Patient',
@@ -331,6 +334,7 @@ export class PatientsService {
           });
           await tx.auditLog.create({
             data: {
+              ...auditContext('EMPLOYEE'),
               userId,
               action: 'VISIT_CREATED',
               entityType: 'Visit',
@@ -434,8 +438,10 @@ export class PatientsService {
           });
           await tx.auditLog.create({
             data: {
+              ...auditContext('EMPLOYEE'),
               userId,
               action: 'PATIENT_UPDATED',
+              changedFields: Object.keys(patch),
               entityType: 'Patient',
               entityId: id,
             },
@@ -453,7 +459,13 @@ export class PatientsService {
         const patient = await tx.patient.findUnique({
           where: { id },
           include: {
-            _count: { select: { visits: true, appointments: true } },
+            _count: {
+              select: {
+                visits: true,
+                appointments: true,
+                privacyRequests: true,
+              },
+            },
             portalAccount: { select: { id: true } },
           },
         });
@@ -461,6 +473,7 @@ export class PatientsService {
         const preserve =
           patient._count.visits > 0 ||
           patient._count.appointments > 0 ||
+          patient._count.privacyRequests > 0 ||
           !!patient.portalAccount;
         if (preserve) {
           await tx.patient.update({
@@ -475,6 +488,7 @@ export class PatientsService {
         } else await tx.patient.delete({ where: { id } });
         await tx.auditLog.create({
           data: {
+            ...auditContext('EMPLOYEE'),
             userId,
             action: preserve ? 'PATIENT_ARCHIVED' : 'PATIENT_DELETED',
             entityType: 'Patient',

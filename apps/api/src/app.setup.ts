@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { requestCorrelation } from './prisma/audit-event';
+import { PrivateExceptionFilter } from './common/private-exception.filter';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { sessionIdleSeconds } from './auth/session';
 import cookieParser from 'cookie-parser';
@@ -20,8 +23,18 @@ export function configureApp(app: INestApplication) {
     );
   app.getHttpAdapter().getInstance().set('trust proxy', proxyHops);
   app.setGlobalPrefix('api/v1');
+  app.use((_: Request, response: Response, next: NextFunction) => {
+    const id = randomUUID();
+    response.setHeader('X-Request-Id', id);
+    requestCorrelation.run(id, next);
+  });
   app.use(cookieParser());
-  app.enableCors({ origin: webOrigins, credentials: true });
+  app.enableCors({
+    origin: webOrigins,
+    credentials: true,
+    exposedHeaders: ['X-Request-Id'],
+  });
+  app.useGlobalFilters(new PrivateExceptionFilter());
   app.use((request: Request, response: Response, next: NextFunction) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');

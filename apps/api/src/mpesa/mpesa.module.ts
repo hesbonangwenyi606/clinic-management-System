@@ -1,3 +1,4 @@
+import { auditContext, requestCorrelation } from '../prisma/audit-event';
 import {
   BadRequestException,
   Body,
@@ -6,6 +7,7 @@ import {
   Get,
   ForbiddenException,
   Injectable,
+  Logger,
   Module,
   Param,
   ParseUUIDPipe,
@@ -255,18 +257,30 @@ export class MpesaService {
           : 'The clinic API could not authenticate with M-Pesa sandbox.';
       throw new ServiceUnavailableException(`No STK Push was sent. ${message}`);
     });
-    const attempt = await this.db.mpesaAttempt
-      .create({
-        data: {
-          createdById: user.sub,
-          phone,
-          amount,
-          tokenHash: digest(token),
-          pendingPatient,
-          ...(operation
-            ? { operationId: operation.operationId, requestHash }
-            : {}),
-        },
+    const attempt = await this.db
+      .$transaction(async (tx) => {
+        const initiated = await tx.mpesaAttempt.create({
+          data: {
+            createdById: user.sub,
+            phone,
+            amount,
+            tokenHash: digest(token),
+            pendingPatient,
+            ...(operation
+              ? { operationId: operation.operationId, requestHash }
+              : {}),
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            ...auditContext('EMPLOYEE'),
+            userId: user.sub,
+            action: 'MPESA_PROMPT_INITIATED',
+            entityType: 'MpesaAttempt',
+            entityId: initiated.id,
+          },
+        });
+        return initiated;
       })
       .catch(async (error: unknown) => {
         if (
@@ -396,7 +410,7 @@ export class MpesaService {
         try {
           await this.reconcile(attempt, reconciledBy);
         } catch (error) {
-          await this.capturePostingFailure(id, error);
+          await this.capturePostingFailure(id, error, reconciledBy);
         }
         return this.db.mpesaAttempt.findUniqueOrThrow({
           where: { id },
@@ -672,11 +686,22 @@ export class MpesaService {
       throw new ConflictException(
         'Only verified, unposted consultations with eligible receipt evidence can be associated.',
       );
-    try {
-      await this.postSettlement(attempt, user.sub, data);
-    } catch (error) {
-      await this.capturePostingFailure(id, error);
-      this.reviewError(error);
+    // A concurrent status poll can update the attempt while a reviewer posts.
+    // The settlement transaction checks the current status and evidence again.
+    for (let retry = 0; ; retry++) {
+      try {
+        await this.postSettlement(attempt, user.sub, data);
+        break;
+      } catch (error) {
+        if (
+          retry < 2 &&
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2034'
+        )
+          continue;
+        await this.capturePostingFailure(id, error, user.sub);
+        this.reviewError(error);
+      }
     }
     return this.reviewDetail(id, user);
   }
@@ -691,6 +716,7 @@ export class MpesaService {
     });
     await tx.auditLog.create({
       data: {
+        ...auditContext('EMPLOYEE'),
         userId: user.sub,
         action: 'MPESA_' + data.kind,
         entityType: 'MpesaReview',
@@ -786,34 +812,58 @@ export class MpesaService {
           attempt.status,
         )
       ) {
-        await this.db.mpesaAttempt.updateMany({
-          where: {
-            id: attempt.id,
-            status: attempt.status,
-            OR: [{ checkoutId: null }, { checkoutId }],
+        const receivedCents = /^\d{1,6}$/.test(String(amount))
+          ? Number(amount) * 100
+          : null;
+        const exceptionReceipt =
+          typeof receipt === 'string' && /^[A-Z0-9]{5,30}$/i.test(receipt)
+            ? receipt.toUpperCase()
+            : null;
+        const issue =
+          receivedCents !== null && receivedCents !== attempt.amount * 100
+            ? 'Callback amount differs from the consultation charge.'
+            : 'Callback details did not match the attempt.';
+        const message =
+          'Payment details require reconciliation. Do not resend.';
+        await this.recordProviderTransition(
+          attempt.id,
+          {
+            where: {
+              id: attempt.id,
+              status: attempt.status,
+              OR: [{ checkoutId: null }, { checkoutId }],
+              AND: [
+                {
+                  OR: [
+                    { checkoutId: null },
+                    { reconciliationIssue: null },
+                    { reconciliationIssue: { not: issue } },
+                    { exceptionReceivedCents: { not: receivedCents } },
+                    ...(receivedCents !== null
+                      ? [{ exceptionReceivedCents: null }]
+                      : []),
+                    { exceptionReceipt: { not: exceptionReceipt } },
+                    ...(exceptionReceipt !== null
+                      ? [{ exceptionReceipt: null }]
+                      : []),
+                    ...(attempt.status !== 'CONFIRMED'
+                      ? [{ message: null }, { message: { not: message } }]
+                      : []),
+                  ],
+                },
+              ],
+            },
+            data: {
+              checkoutId,
+              ...(attempt.status === 'CONFIRMED' ? {} : { message }),
+              reconciliationIssue: issue,
+              exceptionReceivedCents: receivedCents,
+              exceptionReceipt,
+            },
           },
-          data: {
-            checkoutId,
-            ...(attempt.status === 'CONFIRMED'
-              ? {}
-              : {
-                  message:
-                    'Payment details require reconciliation. Do not resend.',
-                }),
-            reconciliationIssue:
-              Number(amount) !== attempt.amount &&
-              /^\d{1,6}$/.test(String(amount))
-                ? 'Callback amount differs from the consultation charge.'
-                : 'Callback details did not match the attempt.',
-            exceptionReceivedCents: /^\d{1,6}$/.test(String(amount))
-              ? Number(amount) * 100
-              : null,
-            exceptionReceipt:
-              typeof receipt === 'string' && /^[A-Z0-9]{5,30}$/i.test(receipt)
-                ? receipt.toUpperCase()
-                : null,
-          },
-        });
+          'FAILURE',
+          'MPESA_CALLBACK_EVIDENCE_REJECTED',
+        );
       }
       throw new ServiceUnavailableException(
         'Payment details require reconciliation.',
@@ -838,23 +888,46 @@ export class MpesaService {
         callbackResultCode: resultCode,
         callbackReceipt: resultCode === 0 ? normalizedReceipt : null,
       };
-      const saved = await this.db.mpesaAttempt.updateMany({
-        where: {
-          ...evidenceWhere,
-          status: { in: [...unresolvedStatuses, 'RECONCILIATION_REQUIRED'] },
-        },
-        data: evidence,
-      });
-      if (!saved.count && resultCode === 0) {
-        await this.db.mpesaAttempt.updateMany({
-          where: { ...evidenceWhere, status: { in: terminalFailureStatuses } },
-          data: {
-            ...evidence,
-            status: 'RECONCILIATION_REQUIRED',
-            reconciliationIssue:
-              'Success callback conflicts with an earlier terminal outcome.',
+      const saved = await this.recordProviderTransition(
+        attempt.id,
+        {
+          where: {
+            ...evidenceWhere,
+            status: { in: [...unresolvedStatuses, 'RECONCILIATION_REQUIRED'] },
+            AND: [
+              {
+                OR: [
+                  { callbackResultCode: null },
+                  { callbackResultCode: { not: resultCode } },
+                  { checkoutId: null },
+                  ...(resultCode === 0 ? [{ callbackReceipt: null }] : []),
+                ],
+              },
+            ],
           },
-        });
+          data: evidence,
+        },
+        'SUCCESS',
+        'MPESA_CALLBACK_EVIDENCE_RECORDED',
+      );
+      if (!saved.count && resultCode === 0) {
+        await this.recordProviderTransition(
+          attempt.id,
+          {
+            where: {
+              ...evidenceWhere,
+              status: { in: terminalFailureStatuses },
+            },
+            data: {
+              ...evidence,
+              status: 'RECONCILIATION_REQUIRED',
+              reconciliationIssue:
+                'Success callback conflicts with an earlier terminal outcome.',
+            },
+          },
+          'FAILURE',
+          'MPESA_CALLBACK_EVIDENCE_CONFLICT',
+        );
       }
     }
     const current = await this.db.mpesaAttempt.findUniqueOrThrow({
@@ -882,29 +955,59 @@ export class MpesaService {
         reviewedEvidenceId: current.reviewedEvidenceId ?? null,
         callbackReceipt: current.callbackReceipt,
       };
-      const marked = await this.db.mpesaAttempt.updateMany({
-        where: associatedEvidence,
-        data: {
-          reconciliationIssue: issue,
-          ...(normalizedReceipt ? { exceptionReceipt: normalizedReceipt } : {}),
+      const marked = await this.recordProviderTransition(
+        current.id,
+        {
+          where: {
+            ...associatedEvidence,
+            OR: [
+              { reconciliationIssue: null },
+              { reconciliationIssue: { not: issue } },
+              ...(normalizedReceipt
+                ? [
+                    { exceptionReceipt: null },
+                    { exceptionReceipt: { not: normalizedReceipt } },
+                  ]
+                : []),
+            ],
+          },
+          data: {
+            reconciliationIssue: issue,
+            ...(normalizedReceipt
+              ? { exceptionReceipt: normalizedReceipt }
+              : {}),
+          },
         },
-      });
-      if (!marked.count)
+        'FAILURE',
+        'MPESA_CALLBACK_EVIDENCE_CONFLICT',
+      );
+      if (
+        !marked.count &&
+        !(await this.db.mpesaAttempt.findFirst({
+          where: associatedEvidence,
+          select: { id: true },
+        }))
+      )
         throw new ServiceUnavailableException(
           'Payment evidence changed during callback processing.',
         );
-      await this.db.mpesaAttempt.updateMany({
-        where: {
-          ...associatedEvidence,
-          status: { in: unresolvedStatuses },
-          reconciliationIssue: issue,
+      await this.recordProviderTransition(
+        current.id,
+        {
+          where: {
+            ...associatedEvidence,
+            status: { in: unresolvedStatuses },
+            reconciliationIssue: issue,
+          },
+          data: {
+            status: 'RECONCILIATION_REQUIRED',
+            message:
+              'Conflicting payment evidence requires reconciliation. Do not resend.',
+          },
         },
-        data: {
-          status: 'RECONCILIATION_REQUIRED',
-          message:
-            'Conflicting payment evidence requires reconciliation. Do not resend.',
-        },
-      });
+        'FAILURE',
+        'MPESA_CALLBACK_RECONCILIATION_REQUIRED',
+      );
       return;
     }
     try {
@@ -917,31 +1020,92 @@ export class MpesaService {
     }
   }
 
-  private async capturePostingFailure(id: string, error: unknown) {
+  private async capturePostingFailure(
+    id: string,
+    error: unknown,
+    actorId?: string,
+  ) {
+    Logger.warn(
+      {
+        event: 'MPESA_RECONCILIATION_FAILED',
+        correlationId: requestCorrelation.getStore(),
+      },
+      MpesaService.name,
+    );
     if (
       !(error instanceof Prisma.PrismaClientKnownRequestError) ||
       error.code !== 'P2002'
     )
       return;
-    const target = error.meta?.target;
-    const receiptConflict = String(target).includes('reference');
-    await this.db.mpesaAttempt.updateMany({
-      where: {
-        id,
-        status: 'VERIFIED_PENDING_POSTING',
-        reconciliationIssue: null,
-      },
-      data: receiptConflict
-        ? {
-            reconciliationIssue:
-              'This provider reference already belongs to a posted payment.',
-            message:
-              'Payment reference requires reconciliation. Do not resend.',
-          }
-        : {
-            message:
-              'Payment verified. Registration requires reconciliation. Do not resend.',
+    const receiptConflict = String(error.meta?.target).includes('reference');
+    const message = receiptConflict
+      ? 'Payment reference requires reconciliation. Do not resend.'
+      : 'Payment verified. Registration requires reconciliation. Do not resend.';
+    await this.db.$transaction(async (tx) => {
+      const changed = await tx.mpesaAttempt.updateMany({
+        where: {
+          id,
+          status: 'VERIFIED_PENDING_POSTING',
+          reconciliationIssue: null,
+          OR: [{ message: null }, { message: { not: message } }],
+        },
+        data: {
+          message,
+          ...(receiptConflict
+            ? {
+                reconciliationIssue:
+                  'This provider reference already belongs to a posted payment.',
+              }
+            : {}),
+        },
+      });
+      if (changed.count) {
+        await tx.auditLog.create({
+          data: {
+            ...auditContext(actorId ? 'EMPLOYEE' : 'SYSTEM', 'FAILURE'),
+            userId: actorId,
+            action: 'MPESA_INTERNAL_POSTING_FAILED',
+            entityType: 'MpesaAttempt',
+            entityId: id,
           },
+        });
+      }
+    });
+  }
+
+  private recordVerification(
+    id: string,
+    where: Prisma.MpesaAttemptWhereInput,
+    data: Prisma.MpesaAttemptUpdateManyMutationInput,
+    outcome: 'SUCCESS' | 'FAILURE',
+  ) {
+    return this.recordProviderTransition(
+      id,
+      { where, data },
+      outcome,
+      'MPESA_CHECKOUT_VERIFIED',
+    );
+  }
+
+  private recordProviderTransition(
+    id: string,
+    mutation: Pick<Prisma.MpesaAttemptUpdateManyArgs, 'where' | 'data'>,
+    outcome: 'SUCCESS' | 'FAILURE',
+    action: string,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      const changed = await tx.mpesaAttempt.updateMany(mutation);
+      if (changed.count) {
+        await tx.auditLog.create({
+          data: {
+            ...auditContext('PROVIDER', outcome),
+            action,
+            entityType: 'MpesaAttempt',
+            entityId: id,
+          },
+        });
+      }
+      return changed;
     });
   }
 
@@ -951,18 +1115,27 @@ export class MpesaService {
     if (attempt.status === 'VERIFIED_PENDING_POSTING')
       return this.postSettlement(attempt, reconciledBy);
     const result = await this.queryOutcome(attempt.checkoutId);
-    const where = { id: attempt.id, status: { in: unresolvedStatuses } };
+    const where = {
+      id: attempt.id,
+      status: {
+        in: unresolvedStatuses.filter(
+          (status) => status !== 'VERIFIED_PENDING_POSTING',
+        ),
+      },
+    };
     if (result === '0') {
       if (!attempt.callbackReceipt) {
-        await this.db.mpesaAttempt.updateMany({
-          where: { ...where, callbackReceipt: null },
-          data: {
+        await this.recordVerification(
+          attempt.id,
+          { ...where, callbackReceipt: null, providerVerifiedAt: null },
+          {
             status: 'AWAITING_RECEIPT',
             providerVerifiedAt: new Date(),
             message:
               'M-Pesa confirmed payment. The receipt has not reached the clinic. Do not resend this payment.',
           },
-        });
+          'SUCCESS',
+        );
         return;
       }
     } else {
@@ -974,37 +1147,41 @@ export class MpesaService {
             result !== String(attempt.callbackResultCode)))
       )
         return;
-      await this.db.mpesaAttempt.updateMany({
-        where: {
+      await this.recordVerification(
+        attempt.id,
+        {
           ...where,
           status: { in: ['INITIATING', 'PENDING', 'UNKNOWN'] },
           callbackReceipt: null,
           reconciliationIssue: null,
         },
-        data: {
+        {
           status: cancelled ? 'CANCELLED' : 'FAILED',
           message: cancelled
             ? 'Payment cancelled by the customer.'
             : 'M-Pesa reported that payment was not completed.',
         },
-      });
+        'FAILURE',
+      );
       return;
     }
     const receipt = attempt.callbackReceipt;
-    const verified = await this.db.mpesaAttempt.updateMany({
-      where: {
+    const verified = await this.recordVerification(
+      attempt.id,
+      {
         ...where,
         checkoutId: attempt.checkoutId,
         callbackReceipt: receipt,
         reconciliationIssue: null,
         reviewedEvidenceId: null,
       },
-      data: {
+      {
         status: 'VERIFIED_PENDING_POSTING',
         providerVerifiedAt: new Date(),
         message: 'M-Pesa confirmed payment. Clinic posting is pending.',
       },
-    });
+      'SUCCESS',
+    );
     if (verified.count) await this.postSettlement(attempt, reconciledBy);
   }
 
@@ -1086,6 +1263,10 @@ export class MpesaService {
             );
           return;
         }
+        const actor = {
+          ...auditContext(reconciledBy ? 'EMPLOYEE' : 'SYSTEM'),
+          userId: reconciledBy ?? null,
+        };
         let invoiceId = attempt.invoiceId;
         if (!invoiceId) {
           if (!attempt.pendingPatient && !association)
@@ -1178,7 +1359,8 @@ export class MpesaService {
           if (!association)
             await tx.auditLog.create({
               data: {
-                userId: attempt.createdById,
+                ...actor,
+                patientId: patient.id,
                 action: 'PATIENT_CREATED',
                 entityType: 'Patient',
                 entityId: patient.id,
@@ -1186,7 +1368,8 @@ export class MpesaService {
             });
           await tx.auditLog.create({
             data: {
-              userId: attempt.createdById,
+              ...actor,
+              patientId: patient.id,
               action: 'CONSULTATION_CREATED',
               entityType: 'Visit',
               entityId: visit.id,
@@ -1214,7 +1397,7 @@ export class MpesaService {
         });
         await tx.auditLog.create({
           data: {
-            userId: reconciledBy ?? attempt.createdById,
+            ...actor,
             action: reconciledBy
               ? 'MPESA_RECONCILIATION_POSTED'
               : 'MPESA_PAYMENT_CONFIRMED',

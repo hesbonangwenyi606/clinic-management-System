@@ -62,6 +62,8 @@ model RoleMenuDefault {
 }
 
 model User {
+  privacyRequestsReceived PrivacyRequest[] @relation("PrivacyRequestReceived")
+  privacyRequestsReviewed PrivacyRequest[] @relation("PrivacyRequestReviewed")
   mpesaReviews MpesaReview[]
   expensesRecorded Expense[] @relation("Expense_recordedBy")
   appointmentsCreated Appointment[] @relation("Appointment_createdBy")
@@ -129,6 +131,7 @@ enum PatientAction {
 }
 
 model Patient {
+  privacyRequests PrivacyRequest[]
   id              String   @id @default(uuid()) @db.Uuid
   patientNumber   String   @unique @default(dbgenerated("('P-'::text || nextval('patient_number_seq'::regclass))"))
   legacyPatientNumber String? @unique
@@ -381,16 +384,25 @@ model WorkflowEvent {
 }
 
 model AuditLog {
-  id         String   @id @default(uuid()) @db.Uuid
-  userId     String   @db.Uuid
-  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
-  action     String
-  entityType String
-  entityId   String
-  createdAt  DateTime @default(now())
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String?  @db.Uuid
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  action        String
+  entityType    String
+  entityId      String
+  createdAt     DateTime @default(now())
+  actorType     String?
+  outcome       String?
+  correlationId String?  @db.Uuid
+  patientId     String?  @db.Uuid
+  changedFields String[] @default([])
+  previousRoles UserRole[] @default([])
+  resultingRoles UserRole[] @default([])
 
   @@index([entityType, entityId, createdAt])
   @@index([userId, createdAt])
+  @@index([createdAt, id])
+  @@index([action, createdAt, id])
 }
 
 model Expense {
@@ -484,4 +496,38 @@ model AuthEmailToken {
   sessionVersion Int
   expiresAt DateTime
   @@id([userId, purpose])
+}
+
+enum PrivacyRequestCategory {
+  ACCESS
+  COPY
+  CORRECTION
+  RESTRICTION
+  ERASURE
+}
+
+enum PrivacyRequestStatus {
+  RECEIVED
+  IN_REVIEW
+  COMPLETED
+  DECLINED
+}
+
+model PrivacyRequest {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  patientId          String                 @db.Uuid
+  patient            Patient                @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  category           PrivacyRequestCategory
+  status             PrivacyRequestStatus   @default(RECEIVED)
+  receivedAt         DateTime               @default(now())
+  receivedById       String                 @db.Uuid
+  receivedBy         User                   @relation("PrivacyRequestReceived", fields: [receivedById], references: [id], onDelete: Restrict)
+  reviewedById       String?                @db.Uuid
+  reviewedBy         User?                  @relation("PrivacyRequestReviewed", fields: [reviewedById], references: [id], onDelete: Restrict)
+  identityVerifiedAt DateTime?
+  resolutionSummary  String?                @db.VarChar(500)
+  completedAt        DateTime?
+  updatedAt          DateTime               @updatedAt
+
+  @@index([patientId, receivedAt, id])
 }
