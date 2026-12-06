@@ -252,13 +252,19 @@ test('logout revokes tokens and expired tokens do not prevent clearing the sessi
     audits = 0;
   const tx = {
     user: {
-      updateMany: async (q) => {
+      updateManyAndReturn: async (q) => {
         assert.equal(q.where.sessionVersion, 2);
         version++;
-        return { count: 1 };
+        return [{ id: 'u', role: 'PATIENT' }];
       },
     },
-    auditLog: { create: async () => audits++ },
+    auditLog: {
+      create: async ({ data }) => {
+        assert.equal(data.actorType, 'PATIENT');
+        assert.equal(data.userId, 'u');
+        audits++;
+      },
+    },
   };
   const auth = new AuthService(
     { $transaction: async (work) => work(tx) },
@@ -277,6 +283,48 @@ test('logout revokes tokens and expired tokens do not prevent clearing the sessi
   );
   await expired.signOut('expired');
   await expired.signOut();
+});
+
+test('request diagnostics redact confidential input and bound repeated auth denials', () => {
+  const { UnauthorizedException } = require('@nestjs/common');
+  const {
+    PrivateExceptionFilter,
+  } = require('../dist/common/private-exception.filter');
+  const { requestCorrelation } = require('../dist/prisma/audit-event');
+  const filter = new PrivateExceptionFilter();
+  const marker = 'SYNTHETIC_PRIVATE_PRISMA_PARAMETER';
+  const errors = [];
+  const warnings = [];
+  const responses = [];
+  filter.logger.error = (value) => errors.push(value);
+  filter.logger.warn = (value) => warnings.push(value);
+  const res = {
+    status(code) {
+      return { json: (body) => responses.push({ code, body }) };
+    },
+  };
+  const host = { switchToHttp: () => ({ getResponse: () => res }) };
+  const correlationId = 'cc7b62f3-7aa6-4e0a-91b0-4b95b00a0eca';
+  requestCorrelation.run(correlationId, () => {
+    filter.catch(Error(marker), host);
+    for (let count = 0; count < 150; count++) {
+      filter.catch(
+        new UnauthorizedException('Email or password is incorrect.'),
+        host,
+      );
+    }
+  });
+  assert.deepEqual(errors, [{ status: 500, correlationId }]);
+  assert.ok(warnings.length > 0 && warnings.length <= 30);
+  assert.deepEqual(responses[0], {
+    code: 500,
+    body: {
+      statusCode: 500,
+      message: 'The request could not be completed.',
+      correlationId,
+    },
+  });
+  assert.ok(!JSON.stringify({ errors, warnings, responses }).includes(marker));
 });
 
 test('new passwords support long Unicode passphrases and reject weak values', async () => {

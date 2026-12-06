@@ -177,6 +177,7 @@ module.exports = async function verifyClinicalBrowser({
   });
   let order;
   let prescription;
+  let careEntryId;
   await scenario('clinician chart and forms', async () => {
     const pageErrors = [];
     clinician.page.on('response', (response) => {
@@ -266,6 +267,7 @@ module.exports = async function verifyClinicalBrowser({
       '/operations/care',
       clinicalForm.getByRole('button', { name: 'Save clinical records' }),
     );
+    careEntryId = note.id;
     const noteCard = row(clinician.page, note.id);
     await noteCard.getByText('Add amendment', { exact: true }).click();
     await noteCard
@@ -851,4 +853,5 @@ module.exports = async function verifyClinicalBrowser({
   if (failures.length) {
     throw new AggregateError(failures, 'One or more role workflows failed');
   }
+  return { actorId: clinician.id, careEntryId, visitId: visit.id };
 };

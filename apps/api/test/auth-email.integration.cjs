@@ -109,6 +109,7 @@ test(
           status: response.status,
           body: await response.json(),
           cookie: response.headers.get('set-cookie')?.split(';')[0],
+          correlationId: response.headers.get('x-request-id'),
         };
       }
       async function fixture(role) {
@@ -135,6 +136,58 @@ test(
       const tokenBody = (token, password = sample) => ({
         body: { token, password, confirmation: password },
       });
+      await t.test(
+        'audit uses verified account identity and omits profile and credential content',
+        async () => {
+          const staff = await fixture('RECEPTIONIST');
+          const outsider = await fixture('RECEPTIONIST');
+          const cookie = await signIn(staff.email);
+          const profilePhoto = 'data:image/jpeg;base64,/9j/2Q==';
+          await request('/auth/profile', 400, {
+            method: 'PATCH',
+            body: { profilePhoto, userId: outsider.id },
+            cookie,
+          });
+          const profile = await request('/auth/profile', 200, {
+            method: 'PATCH',
+            body: { profilePhoto },
+            cookie,
+          });
+          const events = await db.auditLog.findMany({
+            where: { entityId: staff.id },
+          });
+          assert.deepEqual(events.map((event) => event.action).sort(), [
+            'AUTH_LOGIN',
+            'AUTH_PROFILE_UPDATED',
+          ]);
+          assert.ok(
+            events.every(
+              (event) =>
+                event.userId === staff.id &&
+                event.actorType === 'EMPLOYEE' &&
+                event.outcome === 'SUCCESS',
+            ),
+          );
+          const savedProfile = events.find(
+            (event) => event.action === 'AUTH_PROFILE_UPDATED',
+          );
+          assert.ok(profile.correlationId);
+          assert.equal(savedProfile.correlationId, profile.correlationId);
+          const serialized = JSON.stringify(events);
+          for (const prohibited of [
+            profilePhoto,
+            staff.passwordHash,
+            sample,
+            cookie,
+            staff.email,
+          ]) {
+            assert.ok(
+              !serialized.includes(prohibited),
+              'Prohibited account data reached audit.',
+            );
+          }
+        },
+      );
       await t.test(
         'active sessions renew within the absolute cap and respect revocation and MFA',
         async () => {
@@ -572,6 +625,27 @@ test(
             body: { email: newEmail },
           });
           const reset = await mailLink(newEmail, resetSubject, expired.id);
+          const linkEvents = await db.auditLog.findMany({
+            where: { entityId: employeeId, action: 'AUTH_RESET_LINK_ISSUED' },
+          });
+          assert.equal(linkEvents.length, 2);
+          assert.ok(
+            linkEvents.every(
+              (event) => event.userId === null && event.actorType === 'SYSTEM',
+            ),
+          );
+          const serializedLinks = JSON.stringify(linkEvents);
+          for (const prohibited of [
+            newEmail,
+            reset.token,
+            expired.token,
+            tokenDigest(reset.token),
+          ]) {
+            assert.ok(
+              !serializedLinks.includes(prohibited),
+              'Prohibited link data reached audit.',
+            );
+          }
           const competingResets = await Promise.all(
             Array.from({ length: 2 }, () =>
               request(
@@ -677,7 +751,14 @@ test(
       );
     } finally {
       if (app) await app.close();
-      await db.auditLog.deleteMany({ where: { userId: { in: users } } });
+      await db.auditLog.deleteMany({
+        where: {
+          OR: [
+            { userId: { in: users } },
+            { entityType: 'User', entityId: { in: users } },
+          ],
+        },
+      });
       await db.user.deleteMany({ where: { id: { in: users } } });
       await db.patient.deleteMany({ where: { id: { in: patients } } });
       await db.$disconnect();

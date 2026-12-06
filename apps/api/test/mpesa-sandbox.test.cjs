@@ -42,7 +42,11 @@ test('registration is created only after verified payment', async () => {
     token;
   const tx = {
     mpesaAttempt: {
-      updateMany: async () => {
+      create: async ({ data }) =>
+        (attempt = { id: 'a', status: 'INITIATING', ...data }),
+      updateMany: async (input) => {
+        if (input.data.status !== 'CONFIRMED')
+          return attemptStore(() => attempt).updateMany(input);
         if (attempt.status !== 'VERIFIED_PENDING_POSTING') return { count: 0 };
         attempt.status = 'CONFIRMED';
         return { count: 1 };
@@ -216,7 +220,7 @@ test('OAuth errors distinguish connection failure from refused credentials befor
 
 test('callback does not record a payment when amount or phone does not match', async () => {
   const token = 'a'.repeat(64);
-  let transactions = 0;
+  const events = [];
   const db = {
     mpesaAttempt: {
       findUnique: async ({ where }) => {
@@ -234,9 +238,11 @@ test('callback does not record a payment when amount or phone does not match', a
       },
       updateMany: async () => ({ count: 1 }),
     },
-    $transaction: async () => {
-      transactions++;
-    },
+    $transaction: async (work) =>
+      work({
+        mpesaAttempt: db.mpesaAttempt,
+        auditLog: { create: async ({ data }) => events.push(data) },
+      }),
   };
   const callback = {
     Body: {
@@ -256,7 +262,16 @@ test('callback does not record a payment when amount or phone does not match', a
   await assert.rejects(new MpesaService(db).callback(token, callback), {
     status: 503,
   });
-  assert.equal(transactions, 0);
+  assert.deepEqual(events, [
+    {
+      actorType: 'PROVIDER',
+      outcome: 'FAILURE',
+      correlationId: undefined,
+      action: 'MPESA_CALLBACK_EVIDENCE_REJECTED',
+      entityType: 'MpesaAttempt',
+      entityId: 'a',
+    },
+  ]);
 });
 
 test('unrecognized callbacks do not mutate records', async () => {
@@ -297,8 +312,20 @@ test('verified customer cancellation marks the attempt cancelled without creatin
   };
   const db = {
     mpesaAttempt: attemptStore(() => attempt),
-    $transaction: async () => {
+    $transaction: async (work) => {
       transactions++;
+      return work({
+        mpesaAttempt: db.mpesaAttempt,
+        auditLog: {
+          create: async ({ data }) => {
+            assert.equal(data.actorType, 'PROVIDER');
+            assert.equal(
+              data.outcome,
+              data.action === 'MPESA_CHECKOUT_VERIFIED' ? 'FAILURE' : 'SUCCESS',
+            );
+          },
+        },
+      });
     },
   };
   global.fetch = async (url) => ({
@@ -319,7 +346,7 @@ test('verified customer cancellation marks the attempt cancelled without creatin
       },
     });
     assert.equal(attempt.status, 'CANCELLED');
-    assert.equal(transactions, 0);
+    assert.equal(transactions, 2);
   } finally {
     global.fetch = originalFetch;
     for (const key of [
@@ -446,8 +473,12 @@ test('a result that M-Pesa does not verify never records payment', async () => {
   };
   const db = {
     mpesaAttempt: attemptStore(() => attempt),
-    $transaction: async () => {
+    $transaction: async (work) => {
       transactions++;
+      return work({
+        mpesaAttempt: db.mpesaAttempt,
+        auditLog: { create: async () => {} },
+      });
     },
   };
   global.fetch = async (url) => ({
@@ -476,7 +507,7 @@ test('a result that M-Pesa does not verify never records payment', async () => {
     await new MpesaService(db).callback(token, body);
     assert.equal(attempt.callbackReceipt, 'TEST12345');
     assert.equal(attempt.status, 'PENDING');
-    assert.equal(transactions, 0);
+    assert.equal(transactions, 1);
   } finally {
     global.fetch = originalFetch;
     for (const key of [

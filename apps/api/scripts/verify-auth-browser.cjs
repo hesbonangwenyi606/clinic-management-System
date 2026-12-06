@@ -692,7 +692,7 @@ async function setPassword(page, link, value, notice) {
       await page.waitForURL(base + '/dashboard');
       return { page, id: actor.id };
     };
-    await require('./verify-financial-browser.cjs')({
+    const financial = await require('./verify-financial-browser.cjs')({
       admin,
       base,
       api,
@@ -710,7 +710,7 @@ async function setPassword(page, link, value, notice) {
       patient,
       portal,
     });
-    await require('./verify-clinical-browser.cjs')({
+    const clinical = await require('./verify-clinical-browser.cjs')({
       admin,
       base,
       api,
@@ -720,6 +720,50 @@ async function setPassword(page, link, value, notice) {
       patient: other,
       visit,
     });
+    await require('./verify-audit-privacy-browser.cjs')({
+      admin,
+      reception: user,
+      portal,
+      base,
+      api,
+      request,
+      patient,
+      other,
+      clinical,
+      financial,
+    });
+    const auditDetail = admin.getByRole('region', {
+      name: 'Audit event detail',
+    });
+    assert.equal(await auditDetail.isVisible(), true);
+    const browserState = await admin.evaluate(() =>
+      JSON.stringify([
+        Object.entries(localStorage),
+        Object.entries(sessionStorage),
+      ]),
+    );
+    assert.ok(!browserState.includes('PATIENT_DATA_EXPORT_GENERATED'));
+    assert.ok(!browserState.includes('Clinic reviewer verified identity'));
+    await signOut(admin);
+    await login(admin, newEmail, password);
+    await admin.waitForURL(base + '/dashboard');
+    await admin.goto(base + '/audit');
+    await admin
+      .getByRole('heading', { name: 'Work area unavailable' })
+      .waitFor();
+    assert.equal(await auditDetail.count(), 0);
+    await signOut(admin);
+    await login(admin, patientEmail, password);
+    await admin.waitForURL(base + '/portal');
+    assert.equal(await auditDetail.count(), 0);
+    assert.equal(
+      await admin.getByText('Clinic reviewer verified identity').count(),
+      0,
+    );
+    await request(admin, '/operations/audit-events', 403);
+    console.log(
+      'PASS audit detail and privacy data stay isolated after administrator, staff and patient account switching',
+    );
   } finally {
     await browser.close();
   }

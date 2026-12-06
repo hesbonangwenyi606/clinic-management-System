@@ -15,7 +15,7 @@ const base = `http://localhost:${process.env.CMS_API_PORT || 3001}/api/v1`;
 const users = [];
 let patientId, visitId, stockItemId, otherPatientId, bedId, attemptId;
 let checks = 0;
-async function request(actor, method, path, status, body) {
+async function request(actor, method, path, status, body, onResponse) {
   const response = await fetch(base + path, {
     method,
     headers: {
@@ -27,11 +27,217 @@ async function request(actor, method, path, status, body) {
   });
   const result = await response.json();
   assert.equal(response.status, status, `${actor.role} ${method} ${path}`);
+  onResponse?.(response);
   checks++;
   return result;
 }
+
+async function verifyPatientPrivacy({
+  admin,
+  reception,
+  portalActor,
+  patient,
+  visit,
+}) {
+  const patientPath = `/privacy/patients/${patient.id}`;
+  const requestsPath = patientPath + '/requests';
+  const exportPath = patientPath + '/export';
+  const other = await db.patient.findUniqueOrThrow({
+    where: { id: otherPatientId },
+    select: { firstName: true, patientNumber: true },
+  });
+
+  await request(reception, 'GET', exportPath, 403);
+  await request(portalActor, 'GET', exportPath, 403);
+  await request(
+    portalActor,
+    'GET',
+    `/privacy/patients/${otherPatientId}/export`,
+    403,
+  );
+  await request(reception, 'GET', requestsPath, 403);
+  await request(reception, 'POST', requestsPath, 403, { category: 'COPY' });
+  await request(admin, 'GET', exportPath + '?from=invalid', 400);
+  assert.equal(
+    await db.auditLog.count({
+      where: { entityId: patient.id, action: 'PATIENT_DATA_EXPORT_GENERATED' },
+    }),
+    0,
+  );
+
+  const copy = await request(
+    admin,
+    'GET',
+    exportPath,
+    200,
+    undefined,
+    (response) => {
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.match(
+        response.headers.get('content-type'),
+        /^application\/json\b/,
+      );
+      assert.equal(
+        response.headers.get('content-disposition'),
+        'attachment; filename="patient-record.json"',
+      );
+    },
+  );
+  assert.equal(copy.patient.patientNumber, patient.patientNumber);
+  assert.ok(
+    copy.patient.visits.some(
+      (entry) => entry.visitNumber === visit.visitNumber,
+    ),
+  );
+  assertConfidential(copy, {
+    keys: [
+      'passwordHash',
+      'mfaSecret',
+      'careEntries',
+      'tokenHash',
+      'reconciliationIssue',
+      'auditLog',
+    ],
+    markers: [
+      other.firstName,
+      other.patientNumber,
+      'SYNTHETIC-CALLBACK-EVIDENCE',
+    ],
+  });
+  assert.equal(
+    await db.auditLog.count({
+      where: {
+        userId: admin.id,
+        entityId: patient.id,
+        action: 'PATIENT_DATA_EXPORT_GENERATED',
+      },
+    }),
+    1,
+  );
+
+  const privacyRequest = await request(admin, 'POST', requestsPath, 201, {
+    category: 'ERASURE',
+  });
+  assert.equal(privacyRequest.receivedById, admin.id);
+  assert.equal(privacyRequest.status, 'RECEIVED');
+  const reviewPath = `/privacy/requests/${privacyRequest.id}`;
+  await request(reception, 'PATCH', reviewPath, 403, { status: 'IN_REVIEW' });
+  await request(admin, 'PATCH', reviewPath, 400, {
+    status: 'COMPLETED',
+    resolutionSummary: 'Retention review completed.',
+  });
+  await request(admin, 'PATCH', reviewPath, 200, { status: 'IN_REVIEW' });
+  const reviewed = await request(admin, 'PATCH', reviewPath, 200, {
+    status: 'COMPLETED',
+    identityVerified: true,
+    resolutionSummary: 'Reviewed request and retained the clinical record.',
+  });
+  assert.equal(reviewed.reviewedById, admin.id);
+  assert.equal(reviewed.status, 'COMPLETED');
+  assert.ok(reviewed.completedAt && reviewed.identityVerifiedAt);
+  await request(admin, 'PATCH', reviewPath, 409, { status: 'IN_REVIEW' });
+  const own = await request(admin, 'GET', requestsPath, 200);
+  assert.ok(own.items.some((item) => item.id === privacyRequest.id));
+  const unrelated = await request(
+    admin,
+    'GET',
+    `/privacy/patients/${otherPatientId}/requests`,
+    200,
+  );
+  assert.ok(unrelated.items.every((item) => item.id !== privacyRequest.id));
+  assert.equal(await db.visit.count({ where: { id: visit.id } }), 1);
+}
 // This expected matrix comes from the approved clinician policy, not the policy module.
 const expectedDepartments = ['TRIAGE', 'CLINICAL', 'RECOVERY'];
+
+async function verifyAuditAccess({
+  admin,
+  reception,
+  portalActor,
+  clinicians,
+  visit,
+}) {
+  const auditPath = '/operations/audit-events';
+  const original = await db.auditLog.findFirstOrThrow({
+    where: {
+      userId: clinicians[0].id,
+      action: 'CHART_VIEWED',
+      entityId: visit.id,
+    },
+  });
+  const filter = new URLSearchParams({
+    actorId: clinicians[0].id,
+    action: 'CHART_VIEWED',
+    resourceId: visit.id,
+  });
+  await request(reception, 'GET', `${auditPath}?${filter}`, 403);
+  await request(portalActor, 'GET', auditPath + '/' + original.id, 403);
+  await request(clinicians[0], 'GET', auditPath, 403);
+  await request(admin, 'GET', auditPath + '?actorId=not-a-uuid', 400);
+  const before = await db.auditLog.count({ where: { userId: admin.id } });
+  const events = await request(admin, 'GET', `${auditPath}?${filter}`, 200);
+  assert.ok(events.items.some((event) => event.id === original.id));
+  const resource = auditPath + '/' + original.id;
+  const event = await request(admin, 'GET', resource, 200);
+  assert.equal(event.action, 'CHART_VIEWED');
+  assert.equal(event.entityId, visit.id);
+  assertConfidential(event, {
+    keys: ['passwordHash', 'mfaSecret', 'careEntries', 'tokenHash', 'reason'],
+    markers: [],
+  });
+  await request(admin, 'PATCH', resource, 404, { action: 'REPLACED' });
+  await request(admin, 'DELETE', resource, 404);
+  assert.equal(
+    await db.auditLog.count({ where: { userId: admin.id } }),
+    before,
+  );
+  assert.equal(
+    await db.auditLog.count({
+      where: { id: original.id, action: 'CHART_VIEWED' },
+    }),
+    1,
+  );
+}
+
+async function verifyReadAuditFailure({
+  admin,
+  reception,
+  portalActor,
+  patient,
+  visit,
+}) {
+  await db.$executeRaw`ALTER TABLE "AuditLog" ADD CONSTRAINT "VerifyConfidentialReadAuditFailure"
+    CHECK ("action" NOT IN ('CHART_VIEWED', 'PORTAL_RECORD_VIEWED', 'PATIENT_DATA_EXPORT_GENERATED')) NOT VALID`;
+  try {
+    for (const [actor, path] of [
+      [admin, `/workflows/chart/${visit.id}`],
+      [portalActor, '/operations/portal'],
+      [admin, `/privacy/patients/${patient.id}/export`],
+    ]) {
+      let correlationId;
+      const body = await request(
+        actor,
+        'GET',
+        path,
+        500,
+        undefined,
+        (response) => {
+          correlationId = response.headers.get('x-request-id');
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+        },
+      );
+      assert.match(correlationId, /^[a-f0-9-]{36}$/);
+      assert.deepEqual(body, {
+        statusCode: 500,
+        message: 'The request could not be completed.',
+        correlationId,
+      });
+    }
+    await request(reception, 'GET', '/patients', 200);
+  } finally {
+    await db.$executeRaw`ALTER TABLE "AuditLog" DROP CONSTRAINT "VerifyConfidentialReadAuditFailure"`;
+  }
+}
 
 function visitRecords(visitId, stockItemId) {
   const where = { visitId };
@@ -410,6 +616,19 @@ async function verifyConfidentiality({
     }
   }
 
+  for (const [path, action, marker] of [
+    [`/visits?search=${visit.visitNumber}`, 'VISIT_SUMMARY_VIEWED', reason],
+    [`/visits/${visit.id}/history`, 'VISIT_HISTORY_VIEWED', discharge],
+  ]) {
+    const payload = await request(admin, 'GET', path, 200);
+    assert.equal(JSON.stringify(payload).includes(marker), true);
+    const event = await db.auditLog.findFirstOrThrow({
+      where: { userId: admin.id, action, entityId: visit.id },
+    });
+    assert.equal(event.patientId, patient.id);
+    assert.equal(JSON.stringify(event).includes(marker), false);
+  }
+
   const clinicalAdmissions = await request(
     admin,
     'GET',
@@ -423,6 +642,14 @@ async function verifyConfidentiality({
   assert.ok(
     clinicalAdmission.events.some((item) => item.details === discharge),
   );
+
+  const admissionAudit = await db.auditLog.findFirstOrThrow({
+    where: { action: 'ADMISSION_VIEWED', entityId: admission.id },
+  });
+  assert.equal(admissionAudit.userId, admin.id);
+  assert.equal(admissionAudit.patientId, patient.id);
+  assert.equal(admissionAudit.actorType, 'EMPLOYEE');
+  assert.equal(JSON.stringify(admissionAudit).includes(discharge), false);
 
   const departmentCases = [
     ['ATTENDANT', '/operations/care?department=TRIAGE', 'TRIAGE'],
@@ -456,6 +683,12 @@ async function verifyConfidentiality({
       );
       assert.ok(admissions.some((row) => row.id === admission.id));
       assertConfidential(admissions, restrictions);
+      assert.equal(
+        await db.auditLog.count({
+          where: { action: 'ADMISSION_VIEWED', entityId: admission.id },
+        }),
+        1,
+      );
     }
   }
 
@@ -1115,6 +1348,29 @@ async function main() {
       passwordHash,
     });
     const confidentialityChecks = checks - baselineChecksBeforeConfidentiality;
+    const beforePrivacyChecks = checks;
+    await verifyAuditAccess({
+      admin,
+      reception,
+      portalActor,
+      clinicians,
+      visit,
+    });
+    await verifyPatientPrivacy({
+      admin,
+      reception,
+      portalActor,
+      patient,
+      visit,
+    });
+    await verifyReadAuditFailure({
+      admin,
+      reception,
+      portalActor,
+      patient,
+      visit,
+    });
+    const privacyChecks = checks - beforePrivacyChecks;
 
     const archived = await request(
       clinicAdmin,
@@ -1231,7 +1487,7 @@ async function main() {
     }
 
     console.log(
-      `${checks} live permission checks passed (${checks - confidentialityChecks - 1} baseline, ${confidentialityChecks + 1} confidentiality), including role changes on existing sessions.`,
+      `${checks} live permission checks passed (${checks - privacyChecks - confidentialityChecks - 1} baseline, ${confidentialityChecks + 1} confidentiality, ${privacyChecks} Phase 9 audit and privacy), including role changes on existing sessions.`,
     );
   } finally {
     const ids = users.map((user) => user.id);
@@ -1268,6 +1524,9 @@ async function main() {
         if (attemptId)
           await tx.mpesaAttempt.delete({ where: { id: attemptId } });
         if (bedId) await tx.bed.delete({ where: { id: bedId } });
+        await tx.privacyRequest.deleteMany({
+          where: { receivedById: { in: ids } },
+        });
         await tx.auditLog.deleteMany({ where: { userId: { in: ids } } });
         await tx.user.deleteMany({ where: { id: { in: ids } } });
         await tx.patient.deleteMany({

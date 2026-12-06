@@ -36,6 +36,8 @@ test('operations controller keeps its v1 routes and credential response headers'
     'GET access/menus',
     'PATCH access/menus',
     'PATCH role-access/:role',
+    'GET audit-events',
+    'GET audit-events/:id',
     'GET :area',
     'POST care',
     'POST labs',

@@ -277,7 +277,9 @@ test('reception alerts follow committed patient registrations and return only id
 test('patient portal resolves ownership from the signed-in account', async () => {
   let accountQuery, patientQuery, appointmentQuery;
   let available = true;
+  const events = [];
   const s = operationsFixture({
+    auditLog: { create: async ({ data }) => events.push(data) },
     user: {
       findUnique: async (q) => {
         accountQuery = q;
@@ -303,6 +305,10 @@ test('patient portal resolves ownership from the signed-in account', async () =>
   assert.equal(patientQuery.where.id, 'own-patient');
   assert.equal(appointmentQuery.where.patientId, 'own-patient');
   assert.equal(result.patientNumber, 'P-own');
+  assert.equal(events.length, 1);
+  assert.equal(events[0].actorType, 'PATIENT');
+  assert.equal(events[0].userId, 'signed-in-user');
+  assert.equal(events[0].entityId, 'own-patient');
   const account = {
     id: 'signed-in-user',
     active: true,
@@ -324,6 +330,7 @@ test('patient portal resolves ownership from the signed-in account', async () =>
   await assert.rejects(s.portal(user('RECEPTIONIST')), { status: 403 });
   assert.throws(() => s.allow(user('PATIENT'), 'staff'), { status: 403 });
   assert.throws(() => s.allow(user('PATIENT'), 'invoices'), { status: 403 });
+  assert.equal(events.length, 1);
 });
 test('patient account provisioning requires an explicit valid patient link', async () => {
   const { plainToInstance } = require('class-transformer');
@@ -542,13 +549,19 @@ test('care reads are limited to the role departments on the server', async () =>
 test('staff role changes are audited and cannot elevate peers or change own role', async () => {
   const { service: s, audits } = service({
     user: {
-      findUnique: async () => ({ id: 'staff', role: 'RECEPTIONIST' }),
+      findUnique: async () => ({
+        id: 'staff',
+        role: 'RECEPTIONIST',
+        additionalRoles: ['ATTENDANT'],
+      }),
       update: async ({ data }) => ({ id: 'staff', ...data }),
     },
   });
   const changed = await s.updateRole('staff', 'CLINICIAN_1', user());
   assert.equal(changed.role, 'CLINICIAN_1');
   assert.equal(audits[0].action, 'STAFF_ROLE_CHANGED');
+  assert.deepEqual(audits[0].previousRoles, ['RECEPTIONIST', 'ATTENDANT']);
+  assert.deepEqual(audits[0].resultingRoles, ['CLINICIAN_1']);
   assert.throws(() => s.updateRole('actor', 'RECEPTIONIST', user()), {
     status: 400,
   });
@@ -570,7 +583,11 @@ test('assigned staff roles combine permissions and can be removed', async () => 
   const { assignedRoles } = require('../dist/auth/auth.types');
   const { service: s } = service({
     user: {
-      findUnique: async () => ({ id: 'staff', role: 'RECEPTIONIST' }),
+      findUnique: async () => ({
+        id: 'staff',
+        role: 'RECEPTIONIST',
+        additionalRoles: [],
+      }),
       update: async ({ data }) => data,
     },
   });

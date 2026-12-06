@@ -239,6 +239,9 @@ test(
       server.closeAllConnections();
       server.close();
       if (ids.portalAccounts) {
+        await db.auditLog.deleteMany({
+          where: { userId: { in: ids.portalAccounts } },
+        });
         await db.user.deleteMany({ where: { id: { in: ids.portalAccounts } } });
       }
       if (ids.user) {
@@ -359,9 +362,44 @@ test(
       where: { id: attempt.id },
       data: { updatedAt: new Date(0) },
     });
+    const evidenceAudit = await db.auditLog.findFirstOrThrow({
+      where: {
+        action: 'MPESA_CALLBACK_EVIDENCE_RECORDED',
+        entityId: attempt.id,
+      },
+    });
+    assert.equal(evidenceAudit.actorType, 'PROVIDER');
+    assert.equal(evidenceAudit.userId, null);
+    assert.equal(evidenceAudit.outcome, 'SUCCESS');
+    assert.equal(JSON.stringify(evidenceAudit).includes(receipt), false);
+    const verification = await db.auditLog.findFirstOrThrow({
+      where: { action: 'MPESA_CHECKOUT_VERIFIED', entityId: attempt.id },
+    });
+    assert.equal(verification.actorType, 'PROVIDER');
+    assert.equal(verification.userId, null);
     const status = await other.status(attempt.id);
     assert.equal(status.status, 'CONFIRMED');
+    const settledAttempt = await db.mpesaAttempt.findUniqueOrThrow({
+      where: { id: attempt.id },
+    });
+    const posting = await db.auditLog.findFirstOrThrow({
+      where: {
+        entityId: settledAttempt.invoiceId,
+        action: 'MPESA_PAYMENT_CONFIRMED',
+      },
+    });
+    assert.equal(posting.actorType, 'SYSTEM');
+    assert.equal(posting.userId, null);
     await service.callback(token, callback);
+    assert.equal(
+      await db.auditLog.count({
+        where: {
+          action: 'MPESA_CALLBACK_EVIDENCE_RECORDED',
+          entityId: attempt.id,
+        },
+      }),
+      1,
+    );
     const posted = await db.mpesaAttempt.findUniqueOrThrow({
       where: { id: attempt.id },
       include: {
@@ -751,6 +789,18 @@ test(
     await assert.rejects(other.callback(evidenceToken, incompleteCallback), {
       status: 503,
     });
+    await assert.rejects(other.callback(evidenceToken, incompleteCallback), {
+      status: 503,
+    });
+    assert.equal(
+      await db.auditLog.count({
+        where: {
+          action: 'MPESA_CALLBACK_EVIDENCE_REJECTED',
+          entityId: pending.id,
+        },
+      }),
+      1,
+    );
     const ready = await service.applyEvidence(
       pending.id,
       { ...finding, evidenceId: official.id },
@@ -769,6 +819,16 @@ test(
     conflictingReviewedReceipt.Body.stkCallback.CallbackMetadata.Item[0].Value =
       'CONFLICTING123';
     await other.callback(evidenceToken, conflictingReviewedReceipt);
+    await other.callback(evidenceToken, conflictingReviewedReceipt);
+    assert.equal(
+      await db.auditLog.count({
+        where: {
+          action: 'MPESA_CALLBACK_EVIDENCE_CONFLICT',
+          entityId: pending.id,
+        },
+      }),
+      1,
+    );
     let afterConflict = await service.reviewDetail(pending.id, finance);
     assert.equal(afterConflict.status, 'RECONCILIATION_REQUIRED');
     assert.equal(afterConflict.callbackReceipt, null);

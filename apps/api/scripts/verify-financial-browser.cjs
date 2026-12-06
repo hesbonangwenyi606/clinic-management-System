@@ -136,4 +136,5 @@ module.exports = async function verifyFinancial({
   await admin.getByRole('button', { name: 'Load payment attempts' }).click();
   await admin.getByText('No attempts matched.').waitFor();
   console.log('PASS browser report CSV and authorized reconciliation worklist');
+  return { paymentId: rest.id };
 };
