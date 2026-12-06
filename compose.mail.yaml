@@ -8,7 +8,7 @@ services:
       - '127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025'
       - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
   api:
-    environment:
+    environment: &mail-environment
       NODE_ENV: development
       SMTP_LOCAL_CAPTURE: 'true'
       SMTP_HOST: mailpit
@@ -18,6 +18,11 @@ services:
       SMTP_PASSWORD: ''
       SMTP_FROM: no-reply@clinic.test
       APP_PUBLIC_URL: http://localhost:3000
+    depends_on:
+      mailpit:
+        condition: service_started
+  worker:
+    environment: *mail-environment
     depends_on:
       mailpit:
         condition: service_started

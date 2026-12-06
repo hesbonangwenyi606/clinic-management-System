@@ -1,26 +1,50 @@
+x-backend-environment: &backend-environment
+  CMS_BACKGROUND_JOBS: 'true'
+  CMS_REDIS_URL: redis://:${REDIS_PASSWORD:?Set a strong URL-safe REDIS_PASSWORD in .env}@redis:6379/0
+  CMS_REDIS_NAMESPACE: ${CMS_REDIS_NAMESPACE:-clinic-cms}
+  CMS_AUTH_EMAIL_OUTBOX_KEY: ${CMS_AUTH_EMAIL_OUTBOX_KEY:?Set a dedicated 64-hex-character email outbox key in .env}
+
 services:
   db:
     image: postgres:16
     environment:
       POSTGRES_USER: cms
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong URL-safe POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: clinic_management
-    ports:
-      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+      POSTGRES_DB: ${CMS_POSTGRES_DATABASE:-clinic_management}
     volumes:
       - cms_database:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U cms -d clinic_management']
+      test: ['CMD-SHELL', 'pg_isready -U cms -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
+      retries: 10
+  redis:
+    image: redis:8.4.4-alpine@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a strong URL-safe REDIS_PASSWORD in .env}
+    command:
+      - sh
+      - -ec
+      - exec redis-server --appendonly yes --appendfsync everysec --maxmemory 128mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"
+    mem_limit: 384m
+    volumes:
+      - cms_redis:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG',
+        ]
+      interval: 5s
+      timeout: 3s
       retries: 10
   migrate:
     build:
       context: .
       target: migrate
-    env_file: .env
+    env_file: ${CMS_RUNTIME_ENV_FILE:-.env}
     environment:
-      DATABASE_URL: postgresql://cms:${POSTGRES_PASSWORD}@db:5432/clinic_management?schema=public
+      DATABASE_URL: postgresql://cms:${POSTGRES_PASSWORD}@db:5432/${CMS_POSTGRES_DATABASE:-clinic_management}?schema=public
     command: ['node', 'apps/api/scripts/initialize.cjs']
     depends_on:
       db:
@@ -29,10 +53,12 @@ services:
     build:
       context: .
       target: api
-    env_file: .env
+    env_file: ${CMS_RUNTIME_ENV_FILE:-.env}
     environment:
-      DATABASE_URL: postgresql://cms:${POSTGRES_PASSWORD}@db:5432/clinic_management?schema=public
+      DATABASE_URL: postgresql://cms:${POSTGRES_PASSWORD}@db:5432/${CMS_POSTGRES_DATABASE:-clinic_management}?schema=public
+      <<: *backend-environment
       CMS_API_PORT: '3001'
+      CMS_PROCESS_KIND: api
     ports:
       - '127.0.0.1:3001:3001'
     healthcheck:
@@ -49,6 +75,25 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_started
+  worker:
+    build:
+      context: .
+      target: api
+    env_file: ${CMS_RUNTIME_ENV_FILE:-.env}
+    environment:
+      <<: *backend-environment
+      DATABASE_URL: postgresql://cms:${POSTGRES_PASSWORD}@db:5432/${CMS_POSTGRES_DATABASE:-clinic_management}?schema=public
+      CMS_PROCESS_KIND: worker
+    command: ['node', 'dist/worker.js']
+    restart: 'on-failure:3'
+    stop_grace_period: 90s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
   web:
     build:
       context: .
@@ -61,3 +106,4 @@ services:
       - api
 volumes:
   cms_database:
+  cms_redis:
