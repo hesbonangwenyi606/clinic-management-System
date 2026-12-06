@@ -210,6 +210,7 @@ test(
     await once(server, 'listening');
     const originalFetch = global.fetch;
     const config = {
+      CMS_BACKGROUND_JOBS: 'false',
       MPESA_ENVIRONMENT: 'sandbox',
       MPESA_CONSULTATION_FEE_KES: '100',
       MPESA_CONSUMER_KEY: 'fixture-key',

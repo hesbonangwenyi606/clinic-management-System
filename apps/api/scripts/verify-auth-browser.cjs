@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
-const { join } = require('node:path');
+const { execFile } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const { isAbsolute, join } = require('node:path');
+const { promisify } = require('node:util');
 const { chromium } = require(
   process.env.CMS_TEST_PLAYWRIGHT_MODULE ?? 'playwright-core',
 );
@@ -12,6 +15,33 @@ assert.match(new URL(process.env.DATABASE_URL).pathname, /_test$/);
 assert.equal(process.env.SMTP_LOCAL_CAPTURE, 'true');
 assert.equal(new URL(inbox).hostname, '127.0.0.1');
 for (const url of [base, api]) assert.equal(new URL(url).hostname, 'localhost');
+const emailWorkerControl = process.env.CMS_TEST_EMAIL_WORKER_CONTROL;
+const runFile = promisify(execFile);
+if (emailWorkerControl) {
+  assert.ok(isAbsolute(emailWorkerControl));
+  assert.equal(process.env.CMS_BACKGROUND_JOBS, 'true');
+}
+async function withEmailWorkerStopped(work) {
+  if (!emailWorkerControl) return work();
+  try {
+    await runFile(emailWorkerControl, ['pause'], { timeout: 60_000 });
+    return await work();
+  } finally {
+    await runFile(emailWorkerControl, ['resume'], { timeout: 60_000 });
+  }
+}
+async function assertNoCapturedMail(email, subject) {
+  const response = await fetch(inbox + '/api/v1/messages');
+  assert.equal(response.status, 200);
+  const { messages } = await response.json();
+  assert.ok(
+    !messages.some(
+      (message) =>
+        message.Subject === subject &&
+        message.To.some((to) => to.Address === email),
+    ),
+  );
+}
 const password = 'Synthetic browser activation meadow';
 const changed = 'Replacement browser passphrase river';
 async function screenshot(page, filename) {
@@ -23,8 +53,8 @@ async function screenshot(page, filename) {
       fullPage: true,
     });
 }
-async function mail(email, purpose) {
-  for (let i = 0; i < 35; i++) {
+async function mail(email, purpose, previousLink) {
+  for (let i = 0; i < (emailWorkerControl ? 75 : 35); i++) {
     const { messages } = await fetch(inbox + '/api/v1/messages').then((r) =>
       r.json(),
     );
@@ -39,6 +69,7 @@ async function mail(email, purpose) {
       )?.[0];
       if (
         link &&
+        link !== previousLink &&
         new URL(link).origin === base &&
         new URLSearchParams(new URL(link).hash.slice(1)).get('auth') === purpose
       )
@@ -182,14 +213,25 @@ async function setPassword(page, link, value, notice) {
     console.log(
       'PASS browser privileged enrollment and sign-in, restricted pre-MFA access, dashboard session',
     );
-    const employee = 'browser-employee@example.test',
-      patientEmail = 'browser-patient@example.test',
-      newEmail = 'browser-new@example.test';
-    const emp = await request(admin, '/operations/staff', 201, {
-      email: employee,
-      firstName: 'Synthetic',
-      lastName: 'Employee',
-      role: 'RECEPTIONIST',
+    const runId = randomUUID();
+    const employee = `browser-employee-${runId}@example.test`,
+      patientEmail = `browser-patient-${runId}@example.test`,
+      newEmail = `browser-new-${runId}@example.test`;
+    const emp = await withEmailWorkerStopped(async () => {
+      const account = await request(admin, '/operations/staff', 201, {
+        email: employee,
+        firstName: 'Synthetic',
+        lastName: 'Employee',
+        role: 'RECEPTIONIST',
+      });
+      if (emailWorkerControl) {
+        assert.equal(account.queued, true);
+        await assertNoCapturedMail(
+          employee,
+          'Activate your Clinic CMS account',
+        );
+      }
+      return account;
     });
     const patient = await request(admin, '/patients', 201, {
       firstName: 'Synthetic',
@@ -207,11 +249,24 @@ async function setPassword(page, link, value, notice) {
       patientId: patient.id,
     });
     const user = await (await browser.newContext()).newPage();
+    const originalInvitation = await mail(employee, 'invitation');
+    await user.goto(base);
+    await user.getByRole('button', { name: 'Forgot password?' }).click();
+    await user.waitForURL(base + '/forgot-password');
+    await user.getByRole('combobox').selectOption('invitation');
+    await user.locator('input[name=email]').fill(employee);
+    await user.getByRole('button', { name: 'Send link' }).click();
+    await user
+      .getByText('If the account is eligible, a link will arrive by email.')
+      .waitFor();
     await setPassword(
       user,
-      await mail(employee, 'invitation'),
+      await mail(employee, 'invitation', originalInvitation),
       password,
       'Account activated. Sign in to continue.',
+    );
+    console.log(
+      'PASS browser invitation resend delivered a replacement activation link',
     );
     await login(user, employee, 'Incorrect synthetic password', 401);
     await login(user, employee, password);
@@ -468,10 +523,14 @@ async function setPassword(page, link, value, notice) {
     await user.getByRole('button', { name: 'Forgot password?' }).click();
     await user.waitForURL(base + '/forgot-password');
     await user.locator('input[name=email]').fill(newEmail);
-    await user.getByRole('button', { name: 'Send link' }).click();
-    await user
-      .getByText('If the account is eligible, a link will arrive by email.')
-      .waitFor();
+    await withEmailWorkerStopped(async () => {
+      await user.getByRole('button', { name: 'Send link' }).click();
+      await user
+        .getByText('If the account is eligible, a link will arrive by email.')
+        .waitFor();
+      if (emailWorkerControl)
+        await assertNoCapturedMail(newEmail, 'Reset your Clinic CMS password');
+    });
     await setPassword(
       user,
       await mail(newEmail, 'reset'),
@@ -484,6 +543,10 @@ async function setPassword(page, link, value, notice) {
     console.log(
       'PASS delivered verification and reset links, browser recovery, old-password rejection, new-password sign-in',
     );
+    if (emailWorkerControl)
+      console.log(
+        'PASS invitation and password recovery mail persist across worker interruption',
+      );
     await user.getByLabel('Account settings').first().click();
     await user
       .getByRole('button', { name: 'Change password', exact: true })
@@ -673,8 +736,7 @@ async function setPassword(page, link, value, notice) {
     );
 
     const invite = async (role) => {
-      const email =
-        role.toLowerCase().replaceAll('_', '-') + '-browser@example.test';
+      const email = `${role.toLowerCase().replaceAll('_', '-')}-browser-${runId}@example.test`;
       const actor = await request(admin, '/operations/staff', 201, {
         email,
         firstName: 'Synthetic',

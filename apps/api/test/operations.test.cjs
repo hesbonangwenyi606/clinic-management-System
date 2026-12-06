@@ -820,13 +820,20 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
           ? capture('reversals', { _sum: { amountCents: 1000 } })(args)
           : capture('allPayments', { _sum: { amountCents: 25000 } })(args),
     },
-    stockItem: { findMany: capture('stock', []) },
+    stockItem: {
+      fields: { reorderLevel: 'stock.reorderLevel' },
+      findMany: capture('stock', []),
+    },
     labOrder: { count: capture('labs', 1) },
     appointment: { count: capture('appointments', 2) },
     careEntry: { groupBy: capture('care', []) },
-    prescription: { groupBy: capture('dispensed', []) },
     expense: { aggregate: capture('expenses', { _sum: { amountCents: 500 } }) },
-    $queryRaw: capture('served', [{ count: 2n }]),
+    $queryRaw: (query) =>
+      query.sql.includes('FROM "Prescription"')
+        ? capture('dispensed', [
+            { stockItemId: 'synthetic-stock', name: 'Fixture', quantity: 2n },
+          ])(query)
+        : capture('served', [{ count: 2n }])(query),
     $transaction: async (queries) => Promise.all(queries),
   };
   const result = await operationsFixture(db).reports(user(), {
@@ -852,7 +859,6 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
     ['visits', 'arrivedAt'],
     ['payments', 'createdAt'],
     ['care', 'createdAt'],
-    ['dispensed', 'dispensedAt'],
     ['expenses', 'incurredAt'],
     ['appointments', 'scheduledAt'],
   ])
@@ -861,7 +867,17 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
       '2026-11-15T21:00:00.000Z',
     );
   assert.deepEqual(call('allPayments').where, { reversal: null });
-  assert.equal(call('stock').where, undefined);
+  assert.deepEqual(
+    call('dispensed').values.map((value) => value.toISOString()),
+    ['2026-11-15T21:00:00.000Z', '2026-11-16T21:00:00.000Z'],
+  );
+  assert.deepEqual(call('stock').where.OR[0], {
+    quantity: { lte: 'stock.reorderLevel' },
+  });
+  assert.ok(call('stock').where.OR[1].expiresAt.lte instanceof Date);
+  assert.deepEqual(result.drugUsage, [
+    { stockItemId: 'synthetic-stock', name: 'Fixture', _sum: { quantity: 2 } },
+  ]);
   assert.equal(result.filters.timezone, 'Africa/Nairobi');
   await assert.rejects(
     operationsFixture(db).reports(user('RECEPTIONIST'), {}),
@@ -870,6 +886,31 @@ test('reports apply scoped filters and retain all-date outstanding balances', as
   await assert.rejects(operationsFixture(db).reports(user('CLINICIAN_1'), {}), {
     status: 403,
   });
+});
+
+test('patient-flow rejects oversized nested output before loading confidential data', async () => {
+  let calls = 0;
+  const db = {
+    $transaction: async (work, options) => {
+      assert.equal(options.isolationLevel, 'RepeatableRead');
+      return work({
+        $queryRaw: async (query) => {
+          calls++;
+          assert.deepEqual(query.values.slice(2), [5_001, 5_000, 50_001]);
+          return [{ visitCount: 5_000, eventCount: 50_001 }];
+        },
+        visit: { findMany: () => assert.fail('Oversized data was hydrated') },
+      });
+    },
+  };
+  await assert.rejects(
+    operationsFixture(db).patientFlow(user(), {
+      from: '2026-11-16',
+      to: '2026-11-16',
+    }),
+    { status: 400, message: /50,000 visit events/ },
+  );
+  assert.equal(calls, 1);
 });
 
 test('employee creation hashes passwords, returns no secret, and records the administrator', async () => {

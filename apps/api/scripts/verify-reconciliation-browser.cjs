@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 
 module.exports = async function verifyReconciliation({
   admin,
@@ -291,4 +292,73 @@ module.exports = async function verifyReconciliation({
   console.log(
     'PASS browser official evidence assessment and eligible reconciliation posting',
   );
+
+  if (process.env.CMS_BACKGROUND_JOBS === 'true') {
+    const closedTab = await reception.context().newPage();
+    let attempt;
+    try {
+      await closedTab.goto(base + '/patients');
+      const intake = closedTab.locator('#register-patient');
+      await intake.getByLabel('First name', { exact: true }).fill('Synthetic');
+      await intake
+        .getByLabel('Last name', { exact: true })
+        .fill('Backgroundsettlement');
+      await intake
+        .locator('select[name=patientAction]')
+        .selectOption('ROUTINE');
+      await intake.getByRole('button', { name: 'Continue to Payment' }).click();
+      await closedTab.getByLabel('M-PESA Phone Number').fill('0712345678');
+      attempt = await post(
+        closedTab,
+        '/mpesa/consultation',
+        closedTab.getByRole('button', { name: /Send STK Push/ }),
+      );
+      assert.equal(attempt.status, 'PENDING');
+    } finally {
+      await closedTab.close();
+    }
+
+    const failedLookup = new URL(fixtureControl);
+    failedLookup.searchParams.set('lookup', 'unavailable');
+    const fixture = await fetch(failedLookup).then((response) =>
+      response.json(),
+    );
+    await deliver(fixture, 503);
+    failedLookup.searchParams.set('lookup', 'available');
+    assert.equal((await fetch(failedLookup)).status, 200);
+    const target = '/mpesa/reconciliation/' + attempt.id;
+    let settled;
+    const deadline = Date.now() + 90_000;
+    do {
+      settled = await request(admin, target, 200);
+      if (settled.status === 'CONFIRMED') break;
+      await delay(1000);
+    } while (Date.now() < deadline);
+
+    assert.equal(settled.status, 'CONFIRMED');
+    const receipt = fixture.body.Body.stkCallback.CallbackMetadata.Item.find(
+      (item) => item.Name === 'MpesaReceiptNumber',
+    ).Value;
+    const invoices = await request(admin, '/operations/invoices', 200);
+    const invoice = invoices.find(({ id }) => id === settled.invoice.id);
+    assert.equal(invoice.payments.length, 1);
+    assert.equal(invoice.payments[0].reference, receipt);
+    const patients = await request(
+      admin,
+      '/patients?search=Backgroundsettlement',
+      200,
+    );
+    assert.equal(patients.total, 1);
+    const audit = await request(
+      admin,
+      '/operations/audit-events?action=MPESA_PAYMENT_CONFIRMED&resourceId=' +
+        settled.invoice.id,
+      200,
+    );
+    assert.equal(audit.items.length, 1);
+    assert.equal(audit.items[0].actorType, 'SYSTEM');
+    console.log(
+      'PASS M-Pesa worker posts one receipt after the consultation tab closes and the initial lookup fails',
+    );
+  }
 };

@@ -1,5 +1,6 @@
 // Shares the disposable target and synthetic account setup of verify-auth-browser.
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 
 module.exports = async function verifyClinicalBrowser({
   admin,
@@ -736,7 +737,7 @@ module.exports = async function verifyClinicalBrowser({
     });
     await staffForm.locator('[name=firstName]').fill('Synthetic');
     await staffForm.locator('[name=lastName]').fill('UiEmployee');
-    const uiEmail = 'phase6a-ui-employee@example.test';
+    const uiEmail = `phase6a-ui-employee-${randomUUID()}@example.test`;
     await staffForm.locator('[name=email]').fill(uiEmail);
     await staffForm
       .locator('select')
@@ -763,8 +764,8 @@ module.exports = async function verifyClinicalBrowser({
       '/operations/staff/' + employee.id + '/password',
       admin.getByRole('button', { name: 'Generate temporary password' }),
     );
-    const secondLink = await mail(uiEmail, 'invitation');
-    assert.notEqual(firstLink, secondLink);
+    const secondLink = await mail(uiEmail, 'invitation', firstLink);
+    assert.ok(firstLink !== secondLink, 'Replacement invitation differs');
     await employeeRow
       .getByRole('button', { name: 'View', exact: true })
       .click();

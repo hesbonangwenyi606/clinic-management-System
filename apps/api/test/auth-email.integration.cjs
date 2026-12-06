@@ -11,15 +11,22 @@ const {
   hashPassword,
   verifyPassword,
 } = require('../dist/auth/password-policy');
-const { tokenDigest } = require('../dist/auth/account-email.service');
+const {
+  AccountEmailService,
+  tokenDigest,
+} = require('../dist/auth/account-email.service');
+const { readEmailWork } = require('../dist/auth/account-email-outbox');
 
 const inbox = process.env.CMS_TEST_INBOX_URL;
 const mailAddress = (prefix) => `${prefix}-${randomUUID()}@example.test`;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+let pumpEmail = async () => {};
+
 async function mailLink(recipient, subject, previous, optional = false) {
   let count = optional ? 6 : 50;
   while (count--) {
+    await pumpEmail();
     const response = await fetch(new URL('/api/v1/messages', inbox));
     assert.equal(response.status, 200, 'Mail capture inbox');
     const { messages } = await response.json();
@@ -66,6 +73,10 @@ test(
     assert.match(database, /_test$/);
     process.env.JWT_SECRET ??= randomBytes(48).toString('hex');
     process.env.CMS_MFA_KEY ??= randomBytes(32).toString('hex');
+    const previousJobs = process.env.CMS_BACKGROUND_JOBS;
+    const previousKey = process.env.CMS_AUTH_EMAIL_OUTBOX_KEY;
+    process.env.CMS_BACKGROUND_JOBS = 'true';
+    process.env.CMS_AUTH_EMAIL_OUTBOX_KEY ??= randomBytes(32).toString('hex');
     const origin = process.env.CMS_WEB_ORIGIN ?? 'http://localhost:3000';
     const db = new PrismaClient();
     const users = [];
@@ -88,6 +99,8 @@ test(
         Number(process.env.CMS_TEST_AUTH_PORT ?? 0),
         '127.0.0.1',
       );
+      const emailWorker = app.get(AccountEmailService);
+      pumpEmail = () => emailWorker.processPending();
       const base = (await app.getUrl()) + '/api/v1';
       async function request(
         path,
@@ -401,7 +414,14 @@ test(
           });
           users.push(employee.body.id);
           employeeId = employee.body.id;
-          assert.equal(employee.body.delivered, true);
+          assert.equal(employee.body.queued, true);
+          assert.equal(employee.body.delivered, undefined);
+          const pending = await db.authEmailOutbox.findFirstOrThrow({
+            where: { userId: employeeId, kind: 'LINK' },
+          });
+          assert.equal(pending.attempts, 0);
+          assert.ok(pending.sealed && !pending.sealed.includes(employeeEmail));
+          assert.equal(pending.correlationId, employee.correlationId);
           assert.equal(employee.body.password, undefined);
           const first = await mailLink(employeeEmail, invitationSubject);
           await db.authEmailToken.update({
@@ -502,7 +522,8 @@ test(
             },
           );
           assert.equal(updated.body.email, correctEmail);
-          assert.equal(updated.body.delivered, true);
+          assert.equal(updated.body.queued, true);
+          assert.equal(updated.body.delivered, undefined);
           await request(
             '/auth/invitation/activate',
             400,
@@ -717,6 +738,243 @@ test(
           assert.ok(await mailLink(user.email, verifySubject));
         },
       );
+      await t.test(
+        'committed work survives an abandoned claim and concurrent workers submit once',
+        async () => {
+          const email = mailAddress('abandoned-worker');
+          const employee = await request('/operations/staff', 201, {
+            cookie: adminCookie,
+            body: {
+              email,
+              firstName: 'Synthetic',
+              lastName: 'Abandoned',
+              role: 'RECEPTIONIST',
+            },
+          });
+          const userId = employee.body.id;
+          users.push(userId);
+          const work = await db.authEmailOutbox.findFirstOrThrow({
+            where: { userId, kind: 'LINK' },
+          });
+          const { token } = readEmailWork(work.id, work.sealed);
+          const saved = await db.authEmailToken.findUniqueOrThrow({
+            where: { userId_purpose: { userId, purpose: 'INVITATION' } },
+          });
+          assert.equal(saved.digest, tokenDigest(token));
+          assert.ok(!JSON.stringify(work).includes(token));
+          await db.authEmailOutbox.update({
+            where: { id: work.id },
+            data: {
+              claimId: randomUUID(),
+              attempts: 1,
+              availableAt: new Date(Date.now() + 60_000),
+            },
+          });
+          await pumpEmail();
+          let current = await db.authEmailOutbox.findUniqueOrThrow({
+            where: { id: work.id },
+          });
+          assert.equal(current.attempts, 1);
+          assert.equal(current.finishedAt, null);
+          await db.authEmailOutbox.update({
+            where: { id: work.id },
+            data: { availableAt: new Date(0) },
+          });
+          await Promise.all([pumpEmail(), pumpEmail()]);
+          const invitation = await mailLink(email, invitationSubject);
+          assert.equal(invitation.token, token);
+          current = await db.authEmailOutbox.findUniqueOrThrow({
+            where: { id: work.id },
+          });
+          assert.equal(current.attempts, 2);
+          assert.ok(current.finishedAt);
+          assert.equal(current.sealed, null);
+          assert.equal(current.claimId, null);
+          assert.equal(
+            await mailLink(email, invitationSubject, invitation.id, true),
+            undefined,
+          );
+          await request(
+            '/auth/invitation/activate',
+            201,
+            tokenBody(invitation.token),
+          );
+        },
+      );
+      await t.test(
+        'a worker missing SMTP configuration leaves an accepted request retryable',
+        async () => {
+          const user = await fixture('RECEPTIONIST');
+          await request('/auth/email-verification/resend', 201, {
+            body: { email: user.email },
+          });
+          const requests = await db.authEmailOutbox.findMany({
+            where: { kind: 'REQUEST', purpose: 'VERIFY', finishedAt: null },
+          });
+          const work = requests.find(
+            (row) => readEmailWork(row.id, row.sealed).email === user.email,
+          );
+          assert.ok(work);
+          const smtpHost = process.env.SMTP_HOST;
+          try {
+            delete process.env.SMTP_HOST;
+            await pumpEmail();
+          } finally {
+            process.env.SMTP_HOST = smtpHost;
+          }
+          const retry = await db.authEmailOutbox.findUniqueOrThrow({
+            where: { id: work.id },
+          });
+          assert.equal(retry.finishedAt, null);
+          assert.equal(retry.attempts, 1);
+          assert.ok(retry.sealed);
+          await db.authEmailOutbox.update({
+            where: { id: work.id },
+            data: { availableAt: new Date(0) },
+          });
+          const verification = await mailLink(user.email, verifySubject);
+          await request('/auth/email-verification', 201, {
+            body: { token: verification.token },
+          });
+        },
+      );
+      await t.test(
+        'SMTP retry recovers without a new request and stale link work is discarded',
+        async () => {
+          const user = await fixture('RECEPTIONIST');
+          const smtpPort = process.env.SMTP_PORT;
+          let work;
+          try {
+            process.env.SMTP_PORT = '1';
+            await request('/auth/email-verification/resend', 201, {
+              body: { email: user.email },
+            });
+            await pumpEmail();
+            await pumpEmail();
+            work = await db.authEmailOutbox.findFirstOrThrow({
+              where: { userId: user.id, kind: 'LINK', finishedAt: null },
+            });
+            assert.equal(work.attempts, 1);
+            assert.ok(work.availableAt > new Date());
+            assert.ok(work.sealed);
+          } finally {
+            process.env.SMTP_PORT = smtpPort;
+          }
+          await db.authEmailOutbox.update({
+            where: { id: work.id },
+            data: { availableAt: new Date(0) },
+          });
+          const verification = await mailLink(user.email, verifySubject);
+          assert.equal(
+            verification.token,
+            readEmailWork(work.id, work.sealed).token,
+          );
+          const delivered = await db.authEmailOutbox.findUniqueOrThrow({
+            where: { id: work.id },
+          });
+          assert.equal(delivered.attempts, 2);
+          assert.equal(delivered.sealed, null);
+
+          await request('/auth/email-verification/resend', 201, {
+            body: { email: user.email },
+          });
+          await pumpEmail();
+          const stale = await db.authEmailOutbox.findFirstOrThrow({
+            where: { userId: user.id, kind: 'LINK', finishedAt: null },
+          });
+          await db.authEmailOutbox.update({
+            where: { id: stale.id },
+            data: { availableAt: new Date(Date.now() + 60_000) },
+          });
+          await request('/auth/email-verification/resend', 201, {
+            body: { email: user.email },
+          });
+          await pumpEmail();
+          await db.authEmailOutbox.update({
+            where: { id: stale.id },
+            data: { availableAt: new Date(0) },
+          });
+          const latest = await mailLink(
+            user.email,
+            verifySubject,
+            verification.id,
+          );
+          assert.notEqual(
+            latest.token,
+            readEmailWork(stale.id, stale.sealed).token,
+          );
+          await request('/auth/email-verification', 201, {
+            body: { token: latest.token },
+          });
+          const discarded = await db.authEmailOutbox.findUniqueOrThrow({
+            where: { id: stale.id },
+          });
+          assert.equal(discarded.sealed, null);
+          assert.ok(discarded.finishedAt);
+          const { messages } = await fetch(
+            new URL('/api/v1/messages', inbox),
+          ).then((r) => r.json());
+          const incoming = messages.filter(
+            (message) =>
+              message.Subject === verifySubject &&
+              message.To.some((to) => to.Address === user.email),
+          );
+          assert.equal(incoming.length, 2);
+        },
+      );
+      await t.test(
+        'permanent SMTP failure clears payload and expired work does not leave the database',
+        async () => {
+          const failedUser = await fixture('RECEPTIONIST');
+          const staleUser = await fixture('RECEPTIONIST');
+          const smtpPort = process.env.SMTP_PORT;
+          try {
+            process.env.SMTP_PORT = '1';
+            for (const user of [failedUser, staleUser]) {
+              await request('/auth/email-verification/resend', 201, {
+                body: { email: user.email },
+              });
+            }
+            await pumpEmail();
+            const failed = await db.authEmailOutbox.findFirstOrThrow({
+              where: { userId: failedUser.id, kind: 'LINK' },
+            });
+            const stale = await db.authEmailOutbox.findFirstOrThrow({
+              where: { userId: staleUser.id, kind: 'LINK' },
+            });
+            await db.authEmailOutbox.update({
+              where: { id: failed.id },
+              data: { attempts: 5 },
+            });
+            await db.authEmailOutbox.update({
+              where: { id: stale.id },
+              data: { expiresAt: new Date(0) },
+            });
+            await pumpEmail();
+            const exhausted = await db.authEmailOutbox.findUniqueOrThrow({
+              where: { id: failed.id },
+            });
+            assert.equal(exhausted.attempts, 6);
+            assert.equal(exhausted.failed, true);
+            assert.ok(exhausted.finishedAt);
+            assert.equal(exhausted.sealed, null);
+            assert.equal(
+              await db.authEmailOutbox.count({ where: { id: stale.id } }),
+              0,
+            );
+          } finally {
+            process.env.SMTP_PORT = smtpPort;
+          }
+          assert.equal(
+            await mailLink(failedUser.email, verifySubject, undefined, true),
+            undefined,
+          );
+          assert.equal(
+            await mailLink(staleUser.email, verifySubject, undefined, true),
+            undefined,
+          );
+        },
+      );
       await t.test('per-account mail requests are rate-limited', async () => {
         const email = mailAddress('unregistered');
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -750,7 +1008,13 @@ test(
         },
       );
     } finally {
+      pumpEmail = async () => {};
       if (app) await app.close();
+      if (previousJobs === undefined) delete process.env.CMS_BACKGROUND_JOBS;
+      else process.env.CMS_BACKGROUND_JOBS = previousJobs;
+      if (previousKey === undefined)
+        delete process.env.CMS_AUTH_EMAIL_OUTBOX_KEY;
+      else process.env.CMS_AUTH_EMAIL_OUTBOX_KEY = previousKey;
       await db.auditLog.deleteMany({
         where: {
           OR: [
