@@ -52,16 +52,16 @@ Each item inherits its phase acceptance criteria and the case-specific acceptanc
 | OPS-03  | P1       |    11 | Wide blast radius                                  | Open                                                                      | VERIFIED_DEFECTIVE      |
 | OPS-04  | P1       |    12 | Untracked deployment risk                          | Open                                                                      | VERIFIED_PARTIAL        |
 | OPS-05  | P1       |    13 | Delayed incident response                          | Open                                                                      | VERIFIED_PARTIAL        |
-| PERF-01 | P1       |    10 | Report latency and DB load                         | Open                                                                      | VERIFIED_DEFECTIVE      |
+| PERF-01 | P1       |    10 | Report latency and DB load                         | SQL projection and report bounds implemented. Mixed workload remains open | VERIFIED_PARTIAL        |
 | PRIV-02 | P1       |     9 | Uncontrolled sensitive copies                      | Local export and request workflow verified. Retention approval open       | VERIFIED_PARTIAL        |
 | QA-01   | P1       |    14 | Workflow defects escape                            | Open                                                                      | VERIFIED_PARTIAL        |
 | DEP-01  | P1       |     4 | Build and runtime exposure depends on reachability | Six original advisories cleared. Six currently assessed and open          | VERIFIED_DEFECTIVE      |
 | SEC-08  | P2       |     6 | Shared workstation risk                            | Session and header controls verified. Shared-workstation acceptance open  | VERIFIED_PARTIAL        |
 | CL-03   | P2       |     7 | Split patient histories                            | Advisory registration review verified. Record merge remains deferred      | VERIFIED_PARTIAL        |
 | OPS-06  | P2       |     1 | Image size and extra attack surface                | Partial, gate open                                                        | VERIFIED_PARTIAL        |
-| PERF-02 | P2       |    10 | Contention and client load                         | Open                                                                      | VERIFIED_PARTIAL        |
-| PERF-03 | P2       |    10 | Fragile scaling and email delay                    | Open                                                                      | VERIFIED_PARTIAL        |
-| PERF-04 | P2       |    10 | Unknown capacity                                   | Open                                                                      | NOT_VERIFIED            |
+| PERF-02 | P2       |    10 | Contention and client load                         | Visibility-aware polling implemented. Browser transfer comparison open    | VERIFIED_PARTIAL        |
+| PERF-03 | P2       |    10 | Fragile scaling and email delay                    | Redis enforcement and durable worker implemented. See Phase 10 evidence   | VERIFIED_PARTIAL        |
+| PERF-04 | P2       |    10 | Unknown capacity                                   | Pool budgets and report plans recorded. Representative capacity open      | VERIFIED_PARTIAL        |
 | ARCH-01 | P2       |     5 | Higher regression risk                             | Locally remediated                                                        | VERIFIED_PARTIAL        |
 | WEB-01  | P2       |     6 | UX, state and disclosure regressions               | Verified locally. Hosted CI pending                                       | VERIFIED_PARTIAL        |
 | ARCH-02 | P3       |     1 | Reduced reproducibility                            | Partial, gate open                                                        | VERIFIED_PARTIAL        |
@@ -90,3 +90,5 @@ Phase 7 retained CL-01, introduced advisory duplicate review for CL-03 and clari
 Phase 8 adds payment idempotency, recoverable Daraja settlement and dated payment corrections. Phase 8A adds existing-patient recovery and independently reviewed provider evidence. Production acceptance remains open. See the [Phase 8 completion report](phase-08-financial-integrity/PHASE_08_COMPLETION_REPORT.md). See the [Phase 8A closeout](phase-08-financial-integrity/15-final-reconciliation-and-closeout.md) for engineering evidence and remaining release gates.
 
 Phase 9 implementation and evidence are tracked in the [Phase 9 completion report](phase-09-audit-privacy-compliance/PHASE_09_COMPLETION_REPORT.md). Clinic, privacy, legal and regulatory acceptance are tracked separately from local verification.
+
+Phase 10 adds shared Redis enforcement, a PostgreSQL email outbox and a BullMQ worker. The [Phase 10 closeout](phase-10-performance-and-background-jobs/PHASE_10_COMPLETION_REPORT.md) records the local evidence and remaining gates. Production capacity, deployment and monitoring remain separate acceptance work.

@@ -89,7 +89,7 @@ The NestJS API keeps existing `/api/v1/operations` routes. The controller delega
 ## Local setup
 
 1. Copy `.env.example` to `.env`. On Linux use `cp .env.example .env`. In PowerShell use `Copy-Item .env.example .env`. Set `DATABASE_URL`, a random `JWT_SECRET` of at least 32 bytes, and a unique bootstrap administrator passphrase of at least 15 characters and a separate `CMS_MFA_KEY` generated with `openssl rand -hex 32`. Keep these values in your local `.env`.
-2. For Compose PostgreSQL, set a URL-safe `POSTGRES_PASSWORD` in `.env`, use the same password in `DATABASE_URL`, then run `docker compose up -d db` and `docker compose ps db`. Wait for PostgreSQL to become healthy. If Docker Desktop is still starting, retry after its engine is ready.
+2. For Compose PostgreSQL, set a URL-safe `POSTGRES_PASSWORD` in `.env` and use the same password in `DATABASE_URL`. Compose also requires a URL-safe `REDIS_PASSWORD` and a dedicated 64-hex-character `CMS_AUTH_EMAIL_OUTBOX_KEY` when resolving the service configuration. Run `docker compose -f compose.yaml -f compose.host.yaml up -d db` and wait for PostgreSQL to become healthy.
 3. From the repository root, run the following. Use the migration and seed commands only against an approved local synthetic database.
 
    ```sh
@@ -109,13 +109,15 @@ The API and Compose read backend settings from the root environment. Keep databa
 
 ## Containers
 
-With a local synthetic environment configured, run `docker compose -f compose.yaml -f compose.mail.yaml up --build -d`. Compose waits for PostgreSQL, applies migrations and seeds the administrator before starting the API. Data persists in the existing `cms_database` volume and published ports bind to loopback. `docker compose ps` reports API readiness. Compose embeds `NEXT_PUBLIC_API_URL` in the web image at build time. The production session cookie requires HTTPS. The Compose file is intended for local verification and development.
+With a local synthetic environment configured, set a URL-safe `REDIS_PASSWORD`, a stable `CMS_REDIS_NAMESPACE`, and a dedicated `CMS_AUTH_EMAIL_OUTBOX_KEY` generated with `openssl rand -hex 32`. Run `docker compose -f compose.yaml -f compose.mail.yaml up --build -d`. Compose applies PostgreSQL migrations and seeds the administrator before starting the API and worker. PostgreSQL and Redis use persistent volumes. The API, web and Mailpit development ports bind to loopback. Compose embeds `NEXT_PUBLIC_API_URL` at build time. The production session cookie requires HTTPS. This Compose stack is for local development and verification.
+
+The worker runs from the API image with `node dist/worker.js`. For a compiled host run, set `CMS_BACKGROUND_JOBS=true`, configure `CMS_REDIS_URL` and use `pnpm --filter @cms/api start:worker`. Share the Redis namespace and dedicated email encryption key with the API. Inspect database readiness with `/api/v1/health/ready` and queue counts with `docker compose exec worker node dist/jobs/status.js`. See the [Phase 10 operations and verification reports](docs/implementation/phase-10-performance-and-background-jobs/PHASE_10_COMPLETION_REPORT.md) for isolation, failure behavior and migration procedures.
 
 ## API
 
 Select **Forgot password?** to request recovery, verification or an invitation resend. Recovery and verification links expire after 30 minutes. Open the link and complete the form in the clinic workspace. Password reset revokes existing sessions. Existing users can sign in with their permanent password and verify their address before using self-service recovery. Administrators must reissue any outstanding six-digit setup credentials after migration. Administrators enroll an authenticator on first sign-in and should store their one-time recovery codes securely.
 
-For host development, run `docker compose -f compose.yaml -f compose.mail.yaml up -d mailpit`. Set `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, `SMTP_LOCAL_CAPTURE=true`, `SMTP_FROM=no-reply@clinic.test` and `APP_PUBLIC_URL=http://localhost:3000`. Keep SMTP credentials and payment provider credentials empty. Use the [local Mailpit inbox](http://127.0.0.1:8025) to open messages for synthetic accounts. Inside Compose the API uses `mailpit:1025`. Production requires an HTTPS application URL, dedicated MFA key and real SMTP configuration. Omit the local overlay in production.
+For host development, run `docker compose -f compose.yaml -f compose.mail.yaml up -d mailpit`. Set `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, `SMTP_LOCAL_CAPTURE=true`, `SMTP_FROM=no-reply@clinic.test` and `APP_PUBLIC_URL=http://localhost:3000`. Keep SMTP credentials and payment provider credentials empty. Use the [local Mailpit inbox](http://127.0.0.1:8025) to open messages for synthetic accounts. Inside Compose the API and worker use `mailpit:1025`. Production requires an HTTPS application URL, dedicated MFA key and real SMTP configuration. Omit the local overlay in production.
 
 Active browser API requests renew a 30-minute idle window, with a maximum of eight hours per sign-in. Set `CMS_SESSION_IDLE_MINUTES` to a value from 5 to 120 for the local workstation policy. Logout ends all sessions for that account.
 
@@ -143,7 +145,7 @@ All routes below are relative to `/api/v1`; authenticated requests use the sessi
 - Encounter charts and amendments: `/workflows/chart/:visitId`, `/workflows/care/:id/amendments`, `/workflows/labs/:id/amendments`
 - Payment reversal: `POST /workflows/payments/:id/reverse`
 
-Visit, patient and stock selectors query the database with pagination. Department lists return 50 records by default and up to 100 per page. Reports aggregate the complete database. Payments accept `CASH`, `MPESA_RECORDED` or `BANK_RECORDED` and integer `amountCents`.
+Visit, patient and stock selectors query the database with pagination. Department lists return 50 records by default and up to 100 per page. Financial reports preserve period accounting and all-time outstanding balances. An oversized patient-flow report asks staff to shorten the date window. Payments accept `CASH`, `MPESA_RECORDED` or `BANK_RECORDED` and integer `amountCents`.
 
 ## Validation
 
