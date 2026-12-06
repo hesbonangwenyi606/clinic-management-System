@@ -50,6 +50,7 @@ const editorTitles: Record<EditorMode, string> = {
 };
 type Delivery = {
   delivered?: boolean;
+  queued?: boolean;
   invitationPending?: boolean;
   pendingEmail?: string | null;
 };
@@ -352,9 +353,11 @@ export default function Employees({
       setNotice(
         credentials.password
           ? 'Account created. Share the temporary password privately.'
-          : credentials.delivered
-            ? 'Account created and invitation sent.'
-            : 'Account created. Email delivery was unavailable. The account holder can request a new invitation.',
+          : credentials.queued
+            ? 'Account created and invitation queued.'
+            : credentials.delivered
+              ? 'Account created and invitation sent.'
+              : 'Account created. Email delivery was unavailable. The account holder can request a new invitation.',
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to create employee.');
@@ -521,13 +524,17 @@ export default function Employees({
       setNotice(
         mode === 'edit'
           ? result.pendingEmail
-            ? result.delivered
-              ? 'Verification sent. The current email remains active until confirmed.'
-              : 'Email change pending. The new address can request verification again.'
+            ? result.queued
+              ? 'Verification queued. The current email remains active until confirmed.'
+              : result.delivered
+                ? 'Verification sent. The current email remains active until confirmed.'
+                : 'Email change pending. The new address can request verification again.'
             : result.invitationPending
-              ? result.delivered
-                ? 'Replacement invitation sent to the corrected address.'
-                : 'Email updated. The new address can request another invitation.'
+              ? result.queued
+                ? 'Replacement invitation queued for the corrected address.'
+                : result.delivered
+                  ? 'Replacement invitation sent to the corrected address.'
+                  : 'Email updated. The new address can request another invitation.'
               : 'Employee details updated.'
           : mode === 'menu'
             ? 'Employee menu updated.'
@@ -536,9 +543,11 @@ export default function Employees({
               : mode === 'password'
                 ? result.password
                   ? 'Temporary password issued. Previous sessions ended.'
-                  : result.delivered
-                    ? 'Activation email sent. Previous sessions ended.'
-                    : 'Previous sessions ended. Email delivery was unavailable. The account holder can request another invitation.'
+                  : result.queued
+                    ? 'Activation email queued. Previous sessions ended.'
+                    : result.delivered
+                      ? 'Activation email sent. Previous sessions ended.'
+                      : 'Previous sessions ended. Email delivery was unavailable. The account holder can request another invitation.'
                 : (result.message ?? 'Employee removed.'),
       );
     } catch (e) {

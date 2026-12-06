@@ -1,4 +1,5 @@
 'use client';
+import { pollWhileVisible } from '../../lib/visible-poll';
 import {
   useCallback,
   useEffect,
@@ -180,14 +181,14 @@ export default function ConsultationRegistration({
 
   useEffect(() => {
     if (!pendingAttemptId) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = async () => {
+    let retryDelay = 5000;
+    return pollWhileVisible(async (signal) => {
       try {
         const result = await api<{ status: string; message?: string }>(
           `/mpesa/consultation/${pendingAttemptId}`,
+          { signal },
         );
-        if (!active) return;
+        if (signal.aborted) return null;
         setConsultation((current) => {
           if (
             current?.attemptId !== pendingAttemptId ||
@@ -201,19 +202,20 @@ export default function ConsultationRegistration({
           rememberAttempt();
         if (result.status === 'CONFIRMED') {
           await onConfirmed();
-          return;
+          return null;
         }
-        if (!isPollingStatus(result.status)) return;
-      } catch {
-        // A temporary connection failure does not determine payment status.
+        if (!isPollingStatus(result.status)) return null;
+        retryDelay = 5000;
+      } catch (error) {
+        if (
+          signal.aborted ||
+          (error instanceof ApiError && [401, 403].includes(error.status))
+        )
+          return null;
+        retryDelay = Math.min(retryDelay * 2, 30_000);
       }
-      if (active) timer = setTimeout(check, 5000);
-    };
-    timer = setTimeout(check, 5000);
-    return () => {
-      active = false;
-      if (timer) clearTimeout(timer);
-    };
+      return retryDelay;
+    }, 5000);
   }, [pendingAttemptId, onConfirmed, rememberAttempt]);
 
   const paymentCanRetry =
