@@ -26,6 +26,8 @@ Administrators and receptionists can open **View record** and select **Edit pati
 
 Departments are under **Departments & administration** after signing in. The API enforces role-based authorization for both reads and writes. Menu configuration controls navigation visibility and does not independently grant backend permissions. Clinical notes are append-only. Successful changes create audit entries in the same transaction. Billing and stock mutations use serializable transactions; conflicts return an instruction to refresh and retry. Money is stored as integer cents.
 
+Administrators can use **Audit** to find attributable clinical access and business events, review patient privacy requests, and generate a bounded JSON copy for a selected patient. Consult the clinic's approved release procedure before delivery. Engineering verification and draft organizational procedures are in the [Phase 9 reports](docs/implementation/phase-09-audit-privacy-compliance/PHASE_09_COMPLETION_REPORT.md).
+
 ## Role access
 
 Role permissions are defined once in `packages/access` and used by both the API and workspace. The table summarizes default role permissions. Menu customization does not independently grant API access.
