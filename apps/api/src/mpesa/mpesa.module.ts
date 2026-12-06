@@ -34,7 +34,7 @@ import {
   duplicatePatientIdNumber,
   normalizePatientIdNumber,
 } from '../patients/patient-id-number';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, randomUUID } from 'node:crypto';
 import { MpesaAttempt, Prisma, UserRole } from '@prisma/client';
 import { canPerform, rolesFor } from '@cms/access';
 import { PrismaService } from '../prisma/prisma.service';
@@ -71,6 +71,11 @@ const terminalFailureStatuses = ['FAILED', 'CANCELLED'];
 const callbackStatuses = [...unresolvedStatuses, ...terminalFailureStatuses];
 const statusProjection = { id: true, status: true, message: true } as const;
 const statusCheckInterval = 15_000;
+const workerBatchSize = 2;
+const workerClaimMs = 60_000;
+const staleCheckoutMs = 24 * 60 * 60 * 1000;
+const registrationRequiresReview =
+  'Payment verified. Registration requires reconciliation. Do not resend.';
 const digest = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 const timestamp = () =>
@@ -391,6 +396,16 @@ export class MpesaService {
     });
   }
   async status(id: string, reconciledBy?: string) {
+    if (!reconciledBy && process.env.CMS_BACKGROUND_JOBS === 'true') {
+      const observed = await this.db.mpesaAttempt.findUnique({
+        where: { id },
+        select: { status: true, message: true },
+      });
+      if (!observed)
+        throw new BadRequestException('Payment request not found.');
+      return observed;
+    }
+
     const attempt = await this.db.mpesaAttempt.findUnique({ where: { id } });
     if (!attempt) throw new BadRequestException('Payment request not found.');
     if (
@@ -420,6 +435,120 @@ export class MpesaService {
     }
     return { status: attempt.status, message: attempt.message };
   }
+  async reconcilePending(): Promise<{ claimed: number }> {
+    if (
+      process.env.CMS_BACKGROUND_JOBS !== 'true' ||
+      process.env.NODE_ENV === 'production' ||
+      process.env.MPESA_ENVIRONMENT !== 'sandbox'
+    )
+      return { claimed: 0 };
+
+    const sweepStarted = new Date();
+    const eligible: Prisma.MpesaAttemptWhereInput = {
+      checkoutId: { not: null },
+      reconciliationIssue: null,
+      updatedAt: {
+        lte: new Date(sweepStarted.getTime() - statusCheckInterval),
+      },
+      AND: [
+        {
+          OR: [
+            { reconciliationAfter: null },
+            { reconciliationAfter: { lte: sweepStarted } },
+          ],
+        },
+        {
+          OR: [
+            {
+              status: 'VERIFIED_PENDING_POSTING',
+              AND: [
+                {
+                  OR: [
+                    { message: null },
+                    { message: { not: registrationRequiresReview } },
+                  ],
+                },
+                {
+                  OR: [
+                    { callbackReceipt: { not: null } },
+                    { reviewedEvidenceId: { not: null } },
+                  ],
+                },
+                {
+                  OR: [
+                    { invoiceId: { not: null } },
+                    { pendingPatient: { not: Prisma.AnyNull } },
+                  ],
+                },
+              ],
+            },
+            {
+              status: { in: ['INITIATING', 'PENDING', 'UNKNOWN'] },
+              createdAt: {
+                gte: new Date(sweepStarted.getTime() - staleCheckoutMs),
+              },
+            },
+            {
+              status: {
+                in: ['INITIATING', 'PENDING', 'UNKNOWN', 'AWAITING_RECEIPT'],
+              },
+              callbackReceipt: { not: null },
+              updatedAt: {
+                gte: new Date(sweepStarted.getTime() - staleCheckoutMs),
+                lte: new Date(sweepStarted.getTime() - statusCheckInterval),
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const candidates = await this.db.mpesaAttempt.findMany({
+      where: eligible,
+      orderBy: [
+        { reconciliationAfter: { sort: 'asc', nulls: 'first' } },
+        { createdAt: 'asc' },
+        { id: 'asc' },
+      ],
+      take: workerBatchSize,
+      select: { id: true, updatedAt: true },
+    });
+
+    let claimed = 0;
+    for (const candidate of candidates) {
+      const lease = new Date(Date.now() + workerClaimMs);
+      const result = await this.db.mpesaAttempt.updateMany({
+        where: {
+          AND: [eligible, { id: candidate.id, updatedAt: candidate.updatedAt }],
+        },
+        // Claim timestamps are coordination state and do not change the
+        // business timestamp used to show an attempt's most recent activity.
+        data: { reconciliationAfter: lease, updatedAt: candidate.updatedAt },
+      });
+      if (!result.count) continue;
+      claimed++;
+      await requestCorrelation.run(
+        requestCorrelation.getStore() ?? randomUUID(),
+        async () => {
+          const attempt = await this.db.mpesaAttempt.findFirst({
+            where: { id: candidate.id, reconciliationAfter: lease },
+          });
+          if (!attempt || attempt.reconciliationIssue) return;
+          try {
+            await this.reconcile(attempt, undefined, lease);
+          } catch (error) {
+            await this.capturePostingFailure(
+              candidate.id,
+              error,
+              undefined,
+              lease,
+            );
+          }
+        },
+      );
+    }
+    return { claimed };
+  }
+
   reconciliation(before?: string, after?: string) {
     const cursor = before === undefined ? undefined : new Date(before);
     if (cursor && !Number.isFinite(cursor.getTime())) {
@@ -1024,6 +1153,7 @@ export class MpesaService {
     id: string,
     error: unknown,
     actorId?: string,
+    lease?: Date,
   ) {
     Logger.warn(
       {
@@ -1040,13 +1170,14 @@ export class MpesaService {
     const receiptConflict = String(error.meta?.target).includes('reference');
     const message = receiptConflict
       ? 'Payment reference requires reconciliation. Do not resend.'
-      : 'Payment verified. Registration requires reconciliation. Do not resend.';
+      : registrationRequiresReview;
     await this.db.$transaction(async (tx) => {
       const changed = await tx.mpesaAttempt.updateMany({
         where: {
           id,
           status: 'VERIFIED_PENDING_POSTING',
           reconciliationIssue: null,
+          ...(lease ? { reconciliationAfter: lease } : {}),
           OR: [{ message: null }, { message: { not: message } }],
         },
         data: {
@@ -1109,14 +1240,25 @@ export class MpesaService {
     });
   }
 
-  private async reconcile(attempt: MpesaAttempt, reconciledBy?: string) {
+  private async reconcile(
+    attempt: MpesaAttempt,
+    reconciledBy?: string,
+    lease?: Date,
+  ) {
     if (!attempt.checkoutId || !unresolvedStatuses.includes(attempt.status))
       return;
     if (attempt.status === 'VERIFIED_PENDING_POSTING')
-      return this.postSettlement(attempt, reconciledBy);
+      return this.postSettlement(attempt, reconciledBy, undefined, lease);
     const result = await this.queryOutcome(attempt.checkoutId);
     const where = {
       id: attempt.id,
+      ...(lease
+        ? {
+            reconciliationAfter: lease,
+            checkoutId: attempt.checkoutId,
+            reconciliationIssue: null,
+          }
+        : {}),
       status: {
         in: unresolvedStatuses.filter(
           (status) => status !== 'VERIFIED_PENDING_POSTING',
@@ -1154,6 +1296,7 @@ export class MpesaService {
           status: { in: ['INITIATING', 'PENDING', 'UNKNOWN'] },
           callbackReceipt: null,
           reconciliationIssue: null,
+          ...(lease ? { callbackResultCode: attempt.callbackResultCode } : {}),
         },
         {
           status: cancelled ? 'CANCELLED' : 'FAILED',
@@ -1182,7 +1325,8 @@ export class MpesaService {
       },
       'SUCCESS',
     );
-    if (verified.count) await this.postSettlement(attempt, reconciledBy);
+    if (verified.count)
+      await this.postSettlement(attempt, reconciledBy, undefined, lease);
   }
 
   private async queryOutcome(checkoutId: string) {
@@ -1224,6 +1368,7 @@ export class MpesaService {
     attempt: MpesaAttempt,
     reconciledBy?: string,
     association?: AssociatePatientDto,
+    lease?: Date,
   ) {
     const evidence = attempt.reviewedEvidenceId
       ? await this.db.mpesaReview.findUniqueOrThrow({
@@ -1240,6 +1385,7 @@ export class MpesaService {
       id: attempt.id,
       status: 'VERIFIED_PENDING_POSTING',
       reconciliationIssue: null,
+      ...(lease ? { reconciliationAfter: lease } : {}),
     };
     await this.db.$transaction(
       async (tx) => {
@@ -1509,5 +1655,8 @@ class MpesaController {
     return { ResultCode: 0, ResultDesc: 'Accepted' };
   }
 }
-@Module({ controllers: [MpesaController], providers: [MpesaService] })
+@Module({ providers: [MpesaService], exports: [MpesaService] })
+export class MpesaDomainModule {}
+
+@Module({ imports: [MpesaDomainModule], controllers: [MpesaController] })
 export class MpesaModule {}

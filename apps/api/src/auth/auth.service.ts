@@ -8,8 +8,10 @@ import { staffMenusFor, WORKSPACE_DESTINATIONS } from '@cms/access';
 import { type RoleMenuDefault, type User, type UserRole } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { randomBytes } from 'node:crypto';
+import { backgroundEmailEnabled } from './account-email-outbox';
 import { AccountEmailService, tokenDigest } from './account-email.service';
 import { limitAccount } from './auth-rate-limit';
+import { DistributedThrottler } from '../redis/distributed-throttler';
 import {
   acceptedTotpStep,
   newTotpSecret,
@@ -42,6 +44,7 @@ export class AuthService {
     private readonly email: AccountEmailService = new AccountEmailService(
       prisma,
     ),
+    private readonly limiter?: DistributedThrottler,
   ) {}
 
   async signIn(email: string, password: string) {
@@ -154,7 +157,9 @@ export class AuthService {
     const invalid = () =>
       new UnauthorizedException('The sign-in challenge or code is invalid.');
     if (payload.purpose !== 'mfa' || !payload.nonce) throw invalid();
-    limitAccount('mfa', payload.sub, 8, 300_000);
+    if (this.limiter)
+      await this.limiter.limitAccount('mfa', payload.sub, 8, 300_000);
+    else limitAccount('mfa', payload.sub, 8, 300_000);
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
     });
@@ -391,8 +396,11 @@ export class AuthService {
           entityId: id,
         },
       });
+      if (backgroundEmailEnabled() && user.emailVerifiedAt)
+        await this.email.queuePasswordChanged(tx, user);
     });
-    if (user.emailVerifiedAt) await this.email.passwordChanged(user.email);
+    if (!backgroundEmailEnabled() && user.emailVerifiedAt)
+      await this.email.passwordChanged(user.email);
   }
 
   async updateProfile(userId: string, photo: string | null) {

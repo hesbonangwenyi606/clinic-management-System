@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller';
-import { AccountEmailService } from './account-email.service';
+import { AccountEmailModule } from './account-email.module';
 import { AuthService } from './auth.service';
+import { RateLimitModule } from '../redis/rate-limit.module';
 
 @Module({
   imports: [
+    AccountEmailModule,
+    RateLimitModule,
     JwtModule.registerAsync({
       useFactory: () => {
         const secret = process.env.JWT_SECRET;
@@ -19,7 +22,7 @@ import { AuthService } from './auth.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, AccountEmailService],
-  exports: [JwtModule, AccountEmailService],
+  providers: [AuthService],
+  exports: [JwtModule, AccountEmailModule],
 })
 export class AuthModule {}

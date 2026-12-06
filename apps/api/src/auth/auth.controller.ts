@@ -18,7 +18,7 @@ import {
 } from './dto/password-recovery.dto';
 
 import { AccountEmailService } from './account-email.service';
-import { limitAccount } from './auth-rate-limit';
+import { DistributedThrottler } from '../redis/distributed-throttler';
 import { BadRequestException } from '@nestjs/common';
 
 import {
@@ -33,6 +33,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly email: AccountEmailService,
+    private readonly limiter: DistributedThrottler,
   ) {}
 
   @Public()
@@ -42,7 +43,7 @@ export class AuthController {
     @Body() body: LoginDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    limitAccount('login', body.email, 12, 300_000);
+    await this.limiter.limitAccount('login', body.email, 12, 300_000);
     const result = await this.auth.signIn(body.email, body.password);
     if ('challenge' in result)
       return { challenge: result.challenge, setupKey: result.setupKey };
@@ -68,7 +69,7 @@ export class AuthController {
     @Body() body: MfaResetDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    limitAccount('mfa-reset', user.sub, 5, 300_000);
+    await this.limiter.limitAccount('mfa-reset', user.sub, 5, 300_000);
     await this.auth.resetMfa(user.sub, body.password, body.recoveryCode ?? '');
     return { success: true };
   }
@@ -84,12 +85,12 @@ export class AuthController {
     return { success: true };
   }
 
-  private requestLink(
+  private async requestLink(
     email: string,
     purpose: 'RESET' | 'INVITATION' | 'VERIFY',
   ) {
-    limitAccount(purpose, email, 3, 300_000);
-    this.email.queue(email, purpose);
+    await this.limiter.limitAccount(purpose, email, 3, 300_000);
+    await this.email.queue(email, purpose);
     return { accepted: true };
   }
 

@@ -19,6 +19,9 @@ import { parseReportFilters, ReportFilters } from '../reports/report-filters';
 
 import { allowOperation } from '../auth/operations-access';
 
+const maxFlowVisits = 5_000;
+const maxFlowEvents = 50_000;
+
 @Injectable()
 export class OperationalReportsService {
   constructor(private readonly db: PrismaService) {}
@@ -44,46 +47,87 @@ export class OperationalReportsService {
       dateRange.lt.getTime() - dateRange.gte.getTime() > 366 * 86400000
     )
       throw new BadRequestException('Choose a period of at most 366 days.');
-    const visits = await this.db.visit.findMany({
-      where: { arrivedAt: dateRange, status },
-      orderBy: [{ arrivedAt: 'asc' }, { id: 'asc' }],
-      take: 5001,
-      select: {
-        id: true,
-        visitNumber: true,
-        arrivedAt: true,
-        status: true,
-        patient: {
+    const where = { arrivedAt: dateRange, status };
+    const orderBy = [
+      { arrivedAt: 'asc' },
+      { id: 'asc' },
+    ] satisfies Prisma.VisitOrderByWithRelationInput[];
+    const visits = await this.db.$transaction(
+      async (tx) => {
+        const [{ visitCount, eventCount }] = await tx.$queryRaw<
+          { visitCount: number; eventCount: number }[]
+        >(Prisma.sql`
+          WITH candidates AS MATERIALIZED (
+            SELECT id
+            FROM "Visit"
+            WHERE "arrivedAt" >= ${dateRange.gte} AND "arrivedAt" < ${dateRange.lt}
+            ${status ? Prisma.sql`AND status = ${status}::"VisitStatus"` : Prisma.empty}
+            ORDER BY "arrivedAt", id
+            LIMIT ${maxFlowVisits + 1}
+          ), sizes AS (
+            SELECT COUNT(*)::int AS "visitCount" FROM candidates
+          )
+          SELECT sizes."visitCount", CASE WHEN sizes."visitCount" <= ${maxFlowVisits} THEN (
+            SELECT COUNT(*)::int
+            FROM (
+              SELECT 1
+              FROM candidates
+              CROSS JOIN LATERAL (
+                SELECT 1 FROM "WorkflowEvent" WHERE "visitId" = candidates.id
+                UNION ALL
+                SELECT 1 FROM "CareEntry" WHERE "visitId" = candidates.id
+              ) AS records
+              LIMIT ${maxFlowEvents + 1}
+            ) AS bounded_records
+          ) ELSE 0 END AS "eventCount"
+          FROM sizes
+        `);
+        if (visitCount > maxFlowVisits)
+          throw new BadRequestException(
+            'More than 5,000 visits match. Choose a shorter period.',
+          );
+        if (eventCount > maxFlowEvents)
+          throw new BadRequestException(
+            'More than 50,000 visit events match. Choose a shorter period.',
+          );
+        return tx.visit.findMany({
+          where,
+          orderBy,
           select: {
             id: true,
-            patientNumber: true,
-            firstName: true,
-            lastName: true,
+            visitNumber: true,
+            arrivedAt: true,
+            status: true,
+            patient: {
+              select: {
+                id: true,
+                patientNumber: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+            createdBy: { select: { firstName: true, lastName: true } },
+            workflowEvents: {
+              orderBy: { changedAt: 'asc' },
+              select: {
+                toStatus: true,
+                changedAt: true,
+                changedBy: { select: { firstName: true, lastName: true } },
+              },
+            },
+            careEntries: {
+              orderBy: { createdAt: 'asc' },
+              select: {
+                department: true,
+                createdAt: true,
+                author: { select: { firstName: true, lastName: true } },
+              },
+            },
           },
-        },
-        createdBy: { select: { firstName: true, lastName: true } },
-        workflowEvents: {
-          orderBy: { changedAt: 'asc' },
-          select: {
-            toStatus: true,
-            changedAt: true,
-            changedBy: { select: { firstName: true, lastName: true } },
-          },
-        },
-        careEntries: {
-          orderBy: { createdAt: 'asc' },
-          select: {
-            department: true,
-            createdAt: true,
-            author: { select: { firstName: true, lastName: true } },
-          },
-        },
+        });
       },
-    });
-    if (visits.length > 5000)
-      throw new BadRequestException(
-        'More than 5,000 visits match. Choose a shorter period.',
-      );
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
     return { filters, visits };
   }
   async dashboard(user: AuthenticatedUser) {
@@ -255,6 +299,13 @@ export class OperationalReportsService {
           _sum: { amountCents: true },
         }),
         this.db.stockItem.findMany({
+          where: {
+            OR: [
+              { quantity: { lte: this.db.stockItem.fields.reorderLevel } },
+              { expiresAt: { lte: new Date(Date.now() + 30 * 86_400_000) } },
+            ],
+          },
+          orderBy: { id: 'asc' },
           select: {
             id: true,
             name: true,
@@ -276,12 +327,19 @@ export class OperationalReportsService {
           where: { createdAt: dateRange, department },
           _count: true,
         }),
-        this.db.prescription.groupBy({
-          by: ['stockItemId'],
-          orderBy: { stockItemId: 'asc' },
-          where: { dispensedAt: dateRange ?? { not: null } },
-          _sum: { quantity: true },
-        }),
+        this.db.$queryRaw<
+          { stockItemId: string; name: string; quantity: bigint }[]
+        >(Prisma.sql`
+          SELECT prescription."stockItemId", stock.name,
+                 SUM(prescription.quantity) AS quantity
+          FROM "Prescription" AS prescription
+          JOIN "StockItem" AS stock ON stock.id = prescription."stockItemId"
+          WHERE prescription."dispensedAt" IS NOT NULL
+          ${dateRange?.gte ? Prisma.sql`AND prescription."dispensedAt" >= ${dateRange.gte}` : Prisma.empty}
+          ${dateRange?.lt ? Prisma.sql`AND prescription."dispensedAt" < ${dateRange.lt}` : Prisma.empty}
+          GROUP BY prescription."stockItemId", stock.name
+          ORDER BY prescription."stockItemId"
+        `),
         this.db.expense.aggregate({
           where: { incurredAt: dateRange },
           _sum: { amountCents: true },
@@ -327,15 +385,12 @@ export class OperationalReportsService {
       payments,
       labPending,
       appointments,
-      drugUsage: drugUsage.map((d) => ({
-        ...d,
-        name: stock.find((s) => s.id === d.stockItemId)?.name ?? d.stockItemId,
+      drugUsage: drugUsage.map(({ stockItemId, name, quantity }) => ({
+        stockItemId,
+        name,
+        _sum: { quantity: Number(quantity) },
       })),
-      stockAlerts: stock.filter(
-        (s) =>
-          s.quantity <= s.reorderLevel ||
-          s.expiresAt <= new Date(Date.now() + 30 * 86400000),
-      ),
+      stockAlerts: stock,
     };
   }
 }

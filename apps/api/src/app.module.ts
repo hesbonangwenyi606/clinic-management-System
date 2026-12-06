@@ -1,7 +1,7 @@
 import { OperationsModule } from './operations/operations.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
@@ -12,11 +12,12 @@ import { WorkflowsModule } from './workflows/workflows.module';
 import { HealthController } from './health.controller';
 import { MpesaModule } from './mpesa/mpesa.module';
 import { PrivacyModule } from './privacy/privacy.module';
+import { RateLimitModule } from './redis/rate-limit.module';
 
 @Module({
   controllers: [HealthController],
   imports: [
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
+    RateLimitModule,
     PrismaModule,
     AuthModule,
     PatientsModule,

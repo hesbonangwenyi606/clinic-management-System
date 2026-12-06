@@ -90,6 +90,7 @@ model User {
   mfaLastStep Int?
   mfaRecoveryHashes String[] @default([])
   authEmailTokens AuthEmailToken[]
+  authEmailOutbox AuthEmailOutbox[]
   temporaryPasswordExpiresAt DateTime?
   temporaryPasswordClaimedAt DateTime?
   temporaryPasswordFailures Int @default(0)
@@ -184,6 +185,7 @@ model Visit {
 
   @@index([patientId, createdAt])
   @@index([status, arrivedAt])
+  @@index([arrivedAt, id])
 }
 
 model CareEntry {
@@ -299,6 +301,7 @@ model MpesaAttempt {
   operationId String? @db.Uuid
   requestHash String?
   reconciliationIssue String?
+  reconciliationAfter DateTime?
   providerVerifiedAt DateTime?
   exceptionReceipt String?
   exceptionReceivedCents Int?
@@ -312,6 +315,7 @@ model MpesaAttempt {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@unique([createdById, operationId])
+  @@index([status, reconciliationAfter])
 }
 
 model MpesaReview {
@@ -496,6 +500,32 @@ model AuthEmailToken {
   sessionVersion Int
   expiresAt DateTime
   @@id([userId, purpose])
+}
+
+enum AuthEmailWorkKind {
+  REQUEST
+  LINK
+  PASSWORD_CHANGED
+}
+
+model AuthEmailOutbox {
+  id            String            @id @default(uuid()) @db.Uuid
+  kind          AuthEmailWorkKind
+  purpose       AuthEmailPurpose?
+  userId        String?           @db.Uuid
+  user          User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  correlationId String?           @db.Uuid
+  sealed        String?
+  availableAt   DateTime          @default(now())
+  expiresAt     DateTime
+  attempts      Int               @default(0)
+  claimId       String?           @db.Uuid
+  finishedAt    DateTime?
+  failed        Boolean           @default(false)
+
+  @@index([userId])
+  @@index([finishedAt, availableAt, id])
+  @@index([expiresAt, id])
 }
 
 enum PrivacyRequestCategory {

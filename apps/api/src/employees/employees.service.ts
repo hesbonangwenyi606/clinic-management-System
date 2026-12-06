@@ -11,8 +11,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { Prisma, User, UserRole } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
+import { backgroundEmailEnabled } from '../auth/account-email-outbox';
 import { AccountEmailService } from '../auth/account-email.service';
 import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { hashPassword, validateNewPassword } from '../auth/password-policy';
@@ -67,7 +68,7 @@ export class EmployeesService {
     );
     const employee = await this.audit.run(user, 'STAFF_CREATED', async (tx) => {
       if (data.role === 'PATIENT') await this.activePatient(tx, data.patientId);
-      return tx.user.create({
+      const employee = await tx.user.create({
         data: {
           email: data.email.trim().toLowerCase(),
           firstName: data.firstName.trim(),
@@ -90,23 +91,39 @@ export class EmployeesService {
           pendingEmail: true,
         },
       });
+      const queued =
+        invitationPending && backgroundEmailEnabled()
+          ? await this.accountEmail.queueLink(tx, employee, 'INVITATION')
+          : undefined;
+      return { ...employee, queued };
     });
-    const { sessionVersion, pendingEmail, ...profileResult } = employee;
-    const delivered = invitationPending
-      ? await this.accountEmail
-          .sendLink(
-            { ...profileResult, sessionVersion, pendingEmail },
-            'INVITATION',
-          )
-          .catch(() => false)
-      : undefined;
-    return temporary
-      ? { ...profileResult, ...temporary }
-      : {
-          ...profileResult,
-          ...(invitationPending ? { invitationPending, delivered } : {}),
-        };
+    return this.registrationResult(employee, invitationPending, temporary);
   }
+
+  private async registrationResult(
+    employee: Pick<
+      User,
+      | 'id'
+      | 'email'
+      | 'role'
+      | 'additionalRoles'
+      | 'sessionVersion'
+      | 'pendingEmail'
+    > & { queued?: boolean },
+    invitationPending: boolean,
+    temporary: ReturnType<typeof createTemporaryPassword> | null,
+  ) {
+    const { sessionVersion, pendingEmail, queued, ...profile } = employee;
+    if (temporary) return { ...profile, ...temporary };
+    if (!invitationPending) return profile;
+    if (backgroundEmailEnabled())
+      return { ...profile, invitationPending, queued };
+    const delivered = await this.accountEmail
+      .sendLink({ ...profile, sessionVersion, pendingEmail }, 'INVITATION')
+      .catch(() => false);
+    return { ...profile, invitationPending, delivered };
+  }
+
   private async activePatient(
     tx: Prisma.TransactionClient,
     id?: string | null,
@@ -368,7 +385,7 @@ export class EmployeesService {
       throw new BadRequestException('You cannot edit your own account here.');
     if (!data.firstName.trim() || !data.lastName.trim())
       throw new BadRequestException('Employee names cannot be blank.');
-    const { employee, replaceInvitation } = await this.audit.run(
+    const { employee, replaceInvitation, queued } = await this.audit.run(
       user,
       'STAFF_UPDATED',
       async (tx) => {
@@ -451,7 +468,16 @@ export class EmployeesService {
             ? ['employeeContact']
             : []),
         ];
-        return { employee, replaceInvitation, changedFields };
+        const queued =
+          backgroundEmailEnabled() &&
+          (replaceInvitation || employee.pendingEmail)
+            ? await this.accountEmail.queueLink(
+                tx,
+                employee,
+                replaceInvitation ? 'INVITATION' : 'VERIFY',
+              )
+            : undefined;
+        return { employee, replaceInvitation, changedFields, queued };
       },
       ({ employee, changedFields }) => ({
         entityType: 'User',
@@ -461,17 +487,18 @@ export class EmployeesService {
     );
     const { sessionVersion, invitationPending, ...profileResult } = employee;
     if (replaceInvitation || profileResult.pendingEmail) {
+      const result = {
+        ...profileResult,
+        ...(invitationPending ? { invitationPending } : {}),
+      };
+      if (backgroundEmailEnabled()) return { ...result, queued };
       const delivered = await this.accountEmail
         .sendLink(
           { ...profileResult, sessionVersion },
           replaceInvitation ? 'INVITATION' : 'VERIFY',
         )
         .catch(() => false);
-      return {
-        ...profileResult,
-        ...(invitationPending ? { invitationPending } : {}),
-        delivered,
-      };
+      return { ...result, delivered };
     }
     return profileResult;
   }
@@ -496,7 +523,7 @@ export class EmployeesService {
       'STAFF_PASSWORD_RESET',
       async (tx) => {
         await this.manageableEmployee(tx, id, user);
-        return tx.user.update({
+        const employee = await tx.user.update({
           where: { id },
           data: {
             passwordHash,
@@ -516,23 +543,14 @@ export class EmployeesService {
             pendingEmail: true,
           },
         });
+        const queued =
+          invitationPending && backgroundEmailEnabled()
+            ? await this.accountEmail.queueLink(tx, employee, 'INVITATION')
+            : undefined;
+        return { ...employee, queued };
       },
     );
-    const { sessionVersion, pendingEmail, ...profileResult } = employee;
-    const delivered = invitationPending
-      ? await this.accountEmail
-          .sendLink(
-            { ...profileResult, sessionVersion, pendingEmail },
-            'INVITATION',
-          )
-          .catch(() => false)
-      : undefined;
-    return temporary
-      ? { ...profileResult, ...temporary }
-      : {
-          ...profileResult,
-          ...(invitationPending ? { invitationPending, delivered } : {}),
-        };
+    return this.registrationResult(employee, invitationPending, temporary);
   }
   reactivate(id: string, user: AuthenticatedUser) {
     allowOperation(user, 'staff', rolesFor('staff.update'));
