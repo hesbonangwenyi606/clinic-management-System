@@ -204,6 +204,27 @@ export default function PatientFlowReport({ active }: { active: boolean }) {
     void load(applied.from, applied.to, applied.status, controller.signal);
     return () => controller.abort();
   }, [active, applied]);
+  async function downloadExport() {
+    setLoading(true);
+    setError('');
+    const query = new URLSearchParams({
+      from: applied.from,
+      to: applied.to,
+      export: 'pdf',
+    });
+    if (applied.status) query.set('status', applied.status);
+    try {
+      await download(await api<Flow>(`/operations/patient-flow?${query}`));
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : 'Could not prepare the export.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
   function apply(e: FormEvent) {
     e.preventDefault();
     if (from > to) {
@@ -314,7 +335,7 @@ export default function PatientFlowReport({ active }: { active: boolean }) {
           type="button"
           className="quiet-button"
           disabled={!flow || loading}
-          onClick={() => flow && download(flow)}
+          onClick={() => void downloadExport()}
         >
           Download PDF report
         </button>

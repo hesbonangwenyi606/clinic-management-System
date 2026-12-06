@@ -137,7 +137,7 @@ function exportReport(report: Report) {
       row
         .map((value) => {
           let text = String(value);
-          if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text))
+          if (typeof value === 'string' && /^[\t\r\n]|^\s*[=+\-@]/.test(text))
             text = `'${text}`;
           return `"${text.replaceAll('"', '""')}"`;
         })
@@ -200,6 +200,25 @@ export default function Reports({
     if (active) void load(applied.current);
     return invalidateRequest;
   }, [active, invalidateRequest, load]);
+  async function download() {
+    setLoading(true);
+    setError('');
+    const query = new URLSearchParams({ export: 'csv' });
+    for (const [key, value] of Object.entries(applied.current)) {
+      if (value) query.set(key, value);
+    }
+    try {
+      exportReport(await api<Report>(`/operations/reports?${query}`));
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : 'Could not prepare the export.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void load(draft);
@@ -246,7 +265,7 @@ export default function Reports({
         <button
           className="quiet-button"
           disabled={!report || loading || !!error}
-          onClick={() => report && exportReport(report)}
+          onClick={() => void download()}
         >
           Download CSV
         </button>
