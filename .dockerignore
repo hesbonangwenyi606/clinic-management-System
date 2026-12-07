@@ -10,3 +10,7 @@
 *.log
 **/*.tsbuildinfo
 .backups
+**/.secrets
+**/*.pem
+**/*.key
+**/*.p12

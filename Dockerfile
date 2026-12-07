@@ -29,6 +29,56 @@ RUN pnpm --filter @cms/api db:generate
 USER node
 CMD ["node", "apps/api/scripts/initialize.cjs"]
 
+FROM migrate AS production-migrate-build
+USER root
+RUN --mount=type=cache,target=/pnpm/store pnpm --filter @cms/api deploy --legacy --offline --ignore-scripts --prod=false --store-dir=/pnpm/store /migration-runtime
+RUN node -e 'const fs = require("node:fs"); const path = require("node:path"); const client = (from) => path.resolve(path.dirname(require.resolve("@prisma/client/package.json", { paths: [from] })), "../../.prisma"); fs.cpSync(client("/app/apps/api"), client("/migration-runtime"), { recursive: true });'
+# The private migration network cannot download an engine at runtime.
+RUN node -e '\
+  const fs = require("node:fs"); const path = require("node:path"); \
+  const { createRequire } = require("node:module"); \
+  const engines = (workspace) => { \
+    const prisma = require.resolve("prisma/package.json", { paths: [workspace] }); \
+    return path.dirname(createRequire(prisma).resolve("@prisma/engines/package.json")); \
+  }; \
+  const source = engines("/app/apps/api"); \
+  const destination = engines("/migration-runtime"); \
+  for (const prefix of ["schema-engine-", "libquery_engine-"]) { \
+    const binaries = fs.readdirSync(source).filter((name) => name.startsWith(prefix)); \
+    if (binaries.length !== 1) throw new Error("Expected one build-platform Prisma engine for " + prefix); \
+    const binary = binaries[0]; \
+    fs.copyFileSync(path.join(source, binary), path.join(destination, binary)); \
+  }'
+# pnpm deploy can omit esbuild's optional platform package from an offline
+# production deploy. The one-shot administrator bootstrap uses tsx at runtime.
+RUN node -e '\
+  const fs = require("node:fs"); const path = require("node:path"); \
+  const platform = process.platform + "-" + process.arch; \
+  const store = "/app/node_modules/.pnpm"; \
+  const entry = fs.readdirSync(store).find((name) => name.startsWith("@esbuild+" + platform + "@")); \
+  if (!entry) throw new Error("Missing locked esbuild platform package for " + platform); \
+  const source = path.join(store, entry, "node_modules", "@esbuild", platform); \
+  const destination = path.join("/migration-runtime/node_modules/@esbuild", platform); \
+  if (!fs.existsSync(path.join(source, "bin", "esbuild"))) throw new Error("Missing esbuild executable for " + platform); \
+  fs.mkdirSync(path.dirname(destination), { recursive: true }); \
+  fs.cpSync(source, destination, { recursive: true });'
+
+FROM prisma-runtime AS production-migrate
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/* \
+    && corepack enable
+ENV COREPACK_HOME=/opt/corepack NODE_ENV=production
+COPY --from=production-migrate-build /opt/corepack /opt/corepack
+COPY --from=production-migrate-build /migration-runtime/node_modules ./node_modules
+COPY package.json ./
+COPY apps/api/prisma.config.ts apps/api/tsconfig.json ./
+COPY apps/api/prisma/schema.prisma apps/api/prisma/production-grants.sql apps/api/prisma/bootstrap-production.ts ./prisma/
+COPY apps/api/prisma/migrations ./prisma/migrations
+COPY apps/api/src/auth/password-policy.ts apps/api/src/auth/common-passwords.ts ./src/auth/
+COPY apps/api/scripts/migrate-production.cjs ./scripts/
+RUN node -e 'require.resolve("prisma/package.json"); require.resolve("tsx");'
+USER node
+CMD ["node", "scripts/migrate-production.cjs"]
+
 FROM workspace AS web-build
 ARG NEXT_PUBLIC_API_URL=http://localhost:3001
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
@@ -37,7 +87,8 @@ RUN --mount=type=cache,target=/pnpm/store pnpm --filter @cms/web deploy --legacy
 # Next 15 loads TypeScript config through a runtime TypeScript dependency.
 # Compile the config for the production-only installation.
 RUN pnpm --filter @cms/web exec tsc next.config.ts --target es2022 --module commonjs --skipLibCheck --outDir /runtime-config \
-    && rm -rf apps/web/.next/cache
+    && rm -rf apps/web/.next/cache \
+    && printf '%s\n' "$NEXT_PUBLIC_API_URL" > /runtime-config/public-api-base
 
 FROM prisma-runtime AS api
 COPY --from=api-build --chown=node:node /runtime/node_modules ./node_modules
@@ -50,6 +101,7 @@ CMD ["node", "dist/main.js"]
 FROM node-runtime AS web
 COPY --from=web-build --chown=node:node /runtime/node_modules ./node_modules
 COPY --from=web-build --chown=node:node /app/apps/web/package.json /runtime-config/next.config.js ./
+COPY --from=web-build --chown=node:node /runtime-config/public-api-base ./.cms-public-api-base
 COPY --from=web-build --chown=node:node /app/apps/web/.next ./.next
 COPY --from=web-build --chown=node:node /app/apps/web/public ./public
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1

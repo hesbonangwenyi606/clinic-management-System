@@ -1,0 +1,60 @@
+# Synthetic HTTPS verification overlay. Use only with a disposable Compose project.
+services:
+  nginx:
+    ports: !override
+      - '127.0.0.1:${CMS_VERIFY_HTTP_PORT:-4880}:8080'
+      - '127.0.0.1:${CMS_VERIFY_HTTPS_PORT:-4443}:8443'
+  api:
+    environment: &fixture
+      NODE_ENV: test
+      CMS_TEST_DATABASE: 'true'
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      SMTP_SECURE: 'false'
+      SMTP_LOCAL_CAPTURE: 'true'
+      MPESA_ENVIRONMENT: sandbox
+      MPESA_CONSULTATION_FEE_KES: '100'
+      MPESA_CONSUMER_KEY: synthetic-fixture
+      MPESA_CONSUMER_SECRET: synthetic-fixture
+      MPESA_PASSKEY: synthetic-fixture
+      MPESA_SHORTCODE: '174379'
+      MPESA_CALLBACK_URL: ${CMS_PROD_ORIGIN:?Set the synthetic HTTPS origin}/api/v1/mpesa/callback
+      CMS_TEST_DARAJA_CONTAINER: 'true'
+      CMS_TEST_DARAJA_FIXTURE_URL: http://daraja-fixture:41678
+      NODE_OPTIONS: --require=/fixture/daraja-browser-fixture.cjs
+    volumes: &preload
+      - ./apps/api/scripts/daraja-browser-fixture.cjs:/fixture/daraja-browser-fixture.cjs:ro
+  worker:
+    environment: *fixture
+    volumes: *preload
+  migrate:
+    environment:
+      CMS_TEST_DATABASE: 'true'
+  bootstrap:
+    environment:
+      CMS_TEST_DATABASE: 'true'
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    environment:
+      MP_DISABLE_VERSION_CHECK: 'true'
+    ports:
+      - '127.0.0.1:${CMS_VERIFY_INBOX_PORT:-41827}:8025'
+    networks: [integrations, fixture_ingress]
+  daraja-fixture:
+    image: node:24.19.0-bookworm-slim@sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df
+    command: [node, /fixture/daraja-browser-fixture.cjs]
+    user: '1000:1000'
+    environment:
+      NODE_ENV: test
+      CMS_TEST_DATABASE: 'true'
+      DATABASE_URL: postgresql://fixture@db/${CMS_PROD_DATABASE:?Set a disposable database ending in _test}
+      CMS_TEST_DARAJA_CONTAINER: 'true'
+      CMS_TEST_DARAJA_FIXTURE_URL: http://127.0.0.1:41678
+    volumes: *preload
+    ports:
+      - '127.0.0.1:${CMS_VERIFY_DARAJA_PORT:-41678}:41678'
+    networks: [integrations, fixture_ingress]
+networks:
+  integrations:
+    internal: true
+  fixture_ingress:

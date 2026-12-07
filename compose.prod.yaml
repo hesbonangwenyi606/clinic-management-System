@@ -1,0 +1,350 @@
+# Standalone production topology. Use with -f compose.prod.yaml only.
+x-limits: &limits
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: '3'
+
+x-node: &node
+  <<: *limits
+  user: '1000:1000'
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,size=67108864
+  stop_grace_period: 30s
+
+x-backend: &backend
+  NODE_ENV: production
+  CMS_REDIS_URL_FILE: /run/secrets/cms_redis_url
+  CMS_REDIS_NAMESPACE: ${CMS_REDIS_NAMESPACE:?Set CMS_REDIS_NAMESPACE}
+  CMS_AUTH_EMAIL_OUTBOX_KEY_FILE: /run/secrets/cms_auth_email_outbox_key
+  CMS_BACKGROUND_JOBS: 'true'
+  CMS_TRUST_PROXY_HOPS: '1'
+  CMS_TRUST_PROXY_ADDRESS: ${CMS_NGINX_EDGE_IP:?Set CMS_NGINX_EDGE_IP}
+  CMS_WEB_ORIGIN: ${CMS_PROD_ORIGIN:?Set CMS_PROD_ORIGIN}
+  APP_PUBLIC_URL: ${CMS_PROD_ORIGIN:?Set CMS_PROD_ORIGIN}
+  CMS_SESSION_IDLE_MINUTES: ${CMS_SESSION_IDLE_MINUTES:-30}
+  CMS_EXPECTED_DATABASE: ${CMS_PROD_DATABASE:?Set CMS_PROD_DATABASE}
+  CMS_DB_POOL_TIMEOUT_SECONDS: ${CMS_DB_POOL_TIMEOUT_SECONDS:-5}
+  CMS_REDIS_CONNECT_TIMEOUT_MS: ${CMS_REDIS_CONNECT_TIMEOUT_MS:-1000}
+  CMS_REDIS_COMMAND_TIMEOUT_MS: ${CMS_REDIS_COMMAND_TIMEOUT_MS:-500}
+  SMTP_HOST: ${CMS_SMTP_HOST:?Set CMS_SMTP_HOST}
+  SMTP_PORT: ${CMS_SMTP_PORT:-465}
+  SMTP_SECURE: ${CMS_SMTP_SECURE:-true}
+  SMTP_FROM: ${CMS_SMTP_FROM:?Set CMS_SMTP_FROM}
+  SMTP_LOCAL_CAPTURE: 'false'
+  MPESA_ENVIRONMENT: disabled
+
+services:
+  nginx:
+    <<: *limits
+    image: nginx/nginx-unprivileged:1.30.7-alpine@sha256:0c53a1f2890c3526bfd201440f0fd3970e5b78f80630f58284aad0d34b5ec7bd
+    user: '101:101'
+    entrypoint: [/bin/sh, /etc/cms-nginx/start.sh]
+    environment:
+      CMS_PROD_DOMAIN: ${CMS_PROD_DOMAIN:?Set CMS_PROD_DOMAIN}
+      CMS_PROD_ORIGIN: ${CMS_PROD_ORIGIN:?Set CMS_PROD_ORIGIN}
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=67108864
+    volumes:
+      - ./infrastructure/nginx:/etc/cms-nginx:ro
+      - ${CMS_TLS_DIR:?Set CMS_TLS_DIR}:/etc/cms-tls:ro
+      - ${CMS_ACME_DIR:?Set CMS_ACME_DIR}:/var/www/acme:ro
+    ports:
+      - '80:8080'
+      - '443:8443'
+    networks:
+      ingress:
+        gw_priority: 1
+      edge:
+        ipv4_address: ${CMS_NGINX_EDGE_IP:?Set CMS_NGINX_EDGE_IP}
+    restart: 'on-failure:3'
+    stop_signal: SIGQUIT
+    stop_grace_period: 30s
+    mem_limit: ${CMS_NGINX_MEMORY:-128m}
+    cpus: ${CMS_NGINX_CPUS:-0.50}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/__edge-health]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  web:
+    <<: *node
+    image: ${CMS_WEB_IMAGE:?Set CMS_WEB_IMAGE to the same-origin release image}
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: '1'
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        test "$$(cat /app/.cms-public-api-base)" = / || {
+          echo "Production web requires NEXT_PUBLIC_API_URL=/ at build time" >&2
+          exit 1
+        }
+        exec node node_modules/next/dist/bin/next start
+    tmpfs:
+      - /tmp:mode=1777,size=67108864
+      - /app/.next/cache:uid=1000,gid=1000,mode=0700,size=67108864
+    networks: [edge]
+    restart: 'on-failure:3'
+    mem_limit: ${CMS_WEB_MEMORY:-512m}
+    cpus: ${CMS_WEB_CPUS:-0.75}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch("http://127.0.0.1:3000/").then(r=>process.exit(r.ok?0:1))
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    <<: *node
+    image: ${CMS_API_IMAGE:?Set CMS_API_IMAGE to an exact release}
+    environment:
+      <<: *backend
+      CMS_API_PORT: '3001'
+      CMS_PROCESS_KIND: api
+      CMS_DB_POOL_SIZE: ${CMS_DB_POOL_SIZE:-8}
+      DATABASE_URL_FILE: /run/secrets/database_url
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      CMS_MFA_KEY_FILE: /run/secrets/cms_mfa_key
+    secrets:
+      - source: api_database_url
+        target: database_url
+      - cms_redis_url
+      - jwt_secret
+      - cms_mfa_key
+      - cms_auth_email_outbox_key
+    networks:
+      edge:
+      data:
+      integrations:
+        gw_priority: 1
+    restart: 'on-failure:3'
+    mem_limit: ${CMS_API_MEMORY:-768m}
+    cpus: ${CMS_API_CPUS:-1.0}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch("http://127.0.0.1:3001/api/v1/health/ready").then(r=>process.exit(r.ok?0:1))
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *node
+    image: ${CMS_API_IMAGE:?Set CMS_API_IMAGE to an exact release}
+    command: [node, dist/worker.js]
+    environment:
+      <<: *backend
+      CMS_PROCESS_KIND: worker
+      CMS_WORKER_DB_POOL_SIZE: ${CMS_WORKER_DB_POOL_SIZE:-4}
+      CMS_WORKER_CONCURRENCY: ${CMS_WORKER_CONCURRENCY:-2}
+      CMS_EMAIL_SWEEP_MS: ${CMS_EMAIL_SWEEP_MS:-2000}
+      CMS_PAYMENT_SWEEP_MS: ${CMS_PAYMENT_SWEEP_MS:-15000}
+      DATABASE_URL_FILE: /run/secrets/database_url
+      SMTP_USER_FILE: /run/secrets/smtp_user
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets:
+      - source: worker_database_url
+        target: database_url
+      - cms_redis_url
+      - cms_auth_email_outbox_key
+      - smtp_user
+      - smtp_password
+    networks:
+      data:
+      integrations:
+        gw_priority: 1
+    restart: 'on-failure:3'
+    stop_grace_period: 90s
+    mem_limit: ${CMS_WORKER_MEMORY:-512m}
+    cpus: ${CMS_WORKER_CPUS:-0.75}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  db:
+    <<: *limits
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    environment:
+      POSTGRES_USER: cms_db_admin
+      POSTGRES_DB: ${CMS_PROD_DATABASE:?Set CMS_PROD_DATABASE}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --auth-local=scram-sha-256 --auth-host=scram-sha-256'
+    command:
+      - postgres
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - timezone=UTC
+      - -c
+      - max_connections=${CMS_POSTGRES_MAX_CONNECTIONS:-100}
+      - -c
+      - shared_buffers=${CMS_POSTGRES_SHARED_BUFFERS:-256MB}
+      - -c
+      - idle_in_transaction_session_timeout=60s
+      - -c
+      - log_statement=none
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_parameter_max_length_on_error=0
+    secrets: [postgres_password]
+    networks: [data, migrations]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    stop_grace_period: 90s
+    mem_limit: ${CMS_POSTGRES_MEMORY:-1024m}
+    cpus: ${CMS_POSTGRES_CPUS:-1.50}
+    shm_size: 128m
+    healthcheck:
+      test:
+        [
+          CMD-SHELL,
+          'pg_isready -q -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    <<: *limits
+    image: redis:8.4.4-alpine@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b
+    user: redis
+    command:
+      [
+        redis-server,
+        /etc/cms-redis/redis.conf,
+        --maxmemory,
+        '${CMS_REDIS_MAXMEMORY:-128mb}',
+      ]
+    cap_drop: [ALL]
+    read_only: true
+    secrets: [redis_acl, redis_password]
+    networks: [data]
+    volumes:
+      - redis_data:/data
+      - ./infrastructure/redis/redis.conf:/etc/cms-redis/redis.conf:ro
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: ${CMS_REDIS_MEMORY:-384m}
+    cpus: ${CMS_REDIS_CPUS:-0.50}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli --user cms ping | grep -qx PONG'
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  migrate:
+    <<: *node
+    image: ${CMS_MIGRATE_IMAGE:?Set CMS_MIGRATE_IMAGE to an exact release}
+    profiles: [maintenance]
+    command: [node, scripts/migrate-production.cjs]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      CMS_EXPECTED_DATABASE: ${CMS_PROD_DATABASE:?Set CMS_PROD_DATABASE}
+    secrets:
+      - source: migrate_database_url
+        target: database_url
+    networks: [migrations]
+    restart: 'no'
+    mem_limit: ${CMS_MIGRATE_MEMORY:-768m}
+    cpus: ${CMS_MIGRATE_CPUS:-1.0}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  bootstrap:
+    <<: *node
+    image: ${CMS_MIGRATE_IMAGE:?Set CMS_MIGRATE_IMAGE to an exact release}
+    profiles: [bootstrap]
+    command: [node, --import, tsx, prisma/bootstrap-production.ts]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      CMS_EXPECTED_DATABASE: ${CMS_PROD_DATABASE:?Set CMS_PROD_DATABASE}
+      CMS_BOOTSTRAP_ADMIN_EMAIL_FILE: /run/secrets/bootstrap_email
+      CMS_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_password
+    secrets:
+      - source: migrate_database_url
+        target: database_url
+      - bootstrap_email
+      - bootstrap_password
+    networks: [migrations]
+    restart: 'no'
+    mem_limit: ${CMS_MIGRATE_MEMORY:-768m}
+    cpus: ${CMS_MIGRATE_CPUS:-1.0}
+    depends_on:
+      db:
+        condition: service_healthy
+
+networks:
+  ingress:
+  edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CMS_EDGE_SUBNET:?Set CMS_EDGE_SUBNET}
+  data:
+    internal: true
+  migrations:
+    internal: true
+  integrations:
+
+volumes:
+  postgres_data:
+  redis_data:
+
+secrets:
+  postgres_password:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/postgres_password
+  api_database_url:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/api_database_url
+  worker_database_url:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/worker_database_url
+  migrate_database_url:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/migrate_database_url
+  jwt_secret:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/jwt_secret
+  cms_mfa_key:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/cms_mfa_key
+  cms_auth_email_outbox_key:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/cms_auth_email_outbox_key
+  cms_redis_url:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/cms_redis_url
+  redis_acl:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/redis_acl
+  redis_password:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/redis_password
+  smtp_user:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/smtp_user
+  smtp_password:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/smtp_password
+  bootstrap_email:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/bootstrap_email
+  bootstrap_password:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/bootstrap_password
