@@ -27,6 +27,17 @@ type LinkAccount = Pick<
   User,
   'id' | 'email' | 'pendingEmail' | 'sessionVersion'
 >;
+const linkAccountSelect = {
+  id: true,
+  email: true,
+  pendingEmail: true,
+  sessionVersion: true,
+  invitationPending: true,
+  emailVerifiedAt: true,
+} satisfies Prisma.UserSelect;
+type EligibleLinkAccount = Prisma.UserGetPayload<{
+  select: typeof linkAccountSelect;
+}>;
 const maxAttempts = 6;
 const claimDurationMs = 120_000;
 const requestLifetimeMs = 10 * 60_000;
@@ -191,6 +202,7 @@ export class AccountEmailService implements OnModuleInit {
       update: data,
     });
     await tx.auditLog.create({
+      select: { id: true },
       data: {
         ...auditContext('SYSTEM'),
         action: `AUTH_${purpose}_LINK_ISSUED`,
@@ -201,7 +213,7 @@ export class AccountEmailService implements OnModuleInit {
     return { email, token, expiresAt };
   }
 
-  private eligible(user: User, purpose: AuthEmailPurpose) {
+  private eligible(user: EligibleLinkAccount, purpose: AuthEmailPurpose) {
     if (purpose === 'RESET')
       return !!user.emailVerifiedAt && !user.invitationPending;
     if (purpose === 'INVITATION') return user.invitationPending;
@@ -216,6 +228,7 @@ export class AccountEmailService implements OnModuleInit {
     purpose: AuthEmailPurpose,
   ) {
     const user = await db.user.findFirst({
+      select: linkAccountSelect,
       where: {
         AND: [
           accountAvailable,
@@ -368,6 +381,7 @@ export class AccountEmailService implements OnModuleInit {
     if (!work.userId || work.expiresAt <= new Date()) return;
     const user = await this.db.user.findFirst({
       where: { ...accountAvailable, id: work.userId },
+      select: linkAccountSelect,
     });
     if (!user) return;
     if (work.kind === 'PASSWORD_CHANGED') {

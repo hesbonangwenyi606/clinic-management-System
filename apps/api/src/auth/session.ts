@@ -18,7 +18,9 @@ export function sessionIdleSeconds() {
 export function sessionCookieOptions() {
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure:
+      process.env.NODE_ENV === 'production' ||
+      process.env.APP_PUBLIC_URL?.startsWith('https://') === true,
     sameSite: 'strict' as const,
     path: '/api/v1',
   };

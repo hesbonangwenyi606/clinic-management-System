@@ -1,9 +1,13 @@
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
 const { createServer } = require('node:http');
 
 assert.equal(process.env.CMS_TEST_DATABASE, 'true');
 assert.equal(process.env.NODE_ENV, 'test');
-assert.match(new URL(process.env.DATABASE_URL).pathname, /_test$/);
+const databaseUrl =
+  process.env.DATABASE_URL ??
+  readFileSync(process.env.DATABASE_URL_FILE, 'utf8').trim();
+assert.match(new URL(databaseUrl).pathname, /_test$/);
 
 const local = new URL(process.env.CMS_TEST_DARAJA_FIXTURE_URL);
 assert.equal(local.protocol, 'http:');

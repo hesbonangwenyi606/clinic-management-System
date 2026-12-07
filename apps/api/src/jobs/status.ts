@@ -4,9 +4,13 @@ import { Queue } from 'bullmq';
 import { redisClient, redisConfiguration } from '../redis/redis-config';
 import { queueName } from './job-queue';
 
-dotenv.config({ path: resolve(process.cwd(), '../../.env') });
+import { loadSecretFiles } from '../config/runtime-environment';
+
+if (process.env.NODE_ENV !== 'production')
+  dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 
 async function main() {
+  loadSecretFiles(['CMS_REDIS_URL']);
   const config = redisConfiguration();
   if (!config) throw new Error('Redis configuration is required.');
   const connection = redisClient(config, 'producer');

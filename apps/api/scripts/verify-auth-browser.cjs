@@ -14,7 +14,12 @@ assert.equal(process.env.CMS_TEST_DATABASE, 'true');
 assert.match(new URL(process.env.DATABASE_URL).pathname, /_test$/);
 assert.equal(process.env.SMTP_LOCAL_CAPTURE, 'true');
 assert.equal(new URL(inbox).hostname, '127.0.0.1');
-for (const url of [base, api]) assert.equal(new URL(url).hostname, 'localhost');
+for (const url of [base, api]) {
+  assert.equal(new URL(url).hostname, 'localhost');
+  assert.ok(['http:', 'https:'].includes(new URL(url).protocol));
+}
+if (new URL(base).protocol === 'https:')
+  assert.equal(new URL(api).origin, base);
 const emailWorkerControl = process.env.CMS_TEST_EMAIL_WORKER_CONTROL;
 const runFile = promisify(execFile);
 if (emailWorkerControl) {
@@ -65,7 +70,7 @@ async function mail(email, purpose, previousLink) {
         inbox + '/api/v1/message/' + message.ID,
       ).then((r) => r.json());
       const link = Text?.match(
-        /http:\/\/localhost:\d+\/\S*#auth=(invitation|verify|reset)&token=[\w-]{43}/,
+        /https?:\/\/localhost(?::\d+)?\/\S*#auth=(invitation|verify|reset)&token=[\w-]{43}/,
       )?.[0];
       if (
         link &&
@@ -120,6 +125,11 @@ async function signOut(page) {
   );
   assert.ok(oldCookie?.httpOnly);
   assert.equal(oldCookie.sameSite, 'Strict');
+  if (new URL(base).protocol === 'https:') {
+    assert.equal(oldCookie.secure, true);
+    assert.equal(oldCookie.domain, 'localhost');
+    assert.equal(oldCookie.path, '/api/v1');
+  }
   const direct = page.getByRole('button', { name: 'Sign out', exact: true });
   if (!(await direct.first().isVisible()))
     await page.getByLabel('Account settings').first().click();

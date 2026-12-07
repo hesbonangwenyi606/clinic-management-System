@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isIPv4 } from 'node:net';
 import { requestCorrelation } from './prisma/audit-event';
 import { PrivateExceptionFilter } from './common/private-exception.filter';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -21,7 +22,22 @@ export function configureApp(app: INestApplication) {
     throw new Error(
       'CMS_TRUST_PROXY_HOPS must be an integer between 0 and 10.',
     );
-  app.getHttpAdapter().getInstance().set('trust proxy', proxyHops);
+  const proxyAddress = process.env.CMS_TRUST_PROXY_ADDRESS;
+  if (proxyAddress && (proxyHops !== 1 || !isIPv4(proxyAddress)))
+    throw new Error(
+      'CMS_TRUST_PROXY_ADDRESS requires one trusted IPv4 proxy hop.',
+    );
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set(
+      'trust proxy',
+      proxyAddress
+        ? (ip: string, hop: number) =>
+            hop === 0 &&
+            (ip === proxyAddress || ip === `::ffff:${proxyAddress}`)
+        : proxyHops,
+    );
   app.setGlobalPrefix('api/v1');
   app.use((_: Request, response: Response, next: NextFunction) => {
     const id = randomUUID();

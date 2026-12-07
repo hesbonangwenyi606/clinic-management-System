@@ -1,6 +1,7 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 function apiUrl(): string {
+  if (API_URL === '/') return '';
   if (typeof window === 'undefined') return API_URL;
   const url = new URL(API_URL, window.location.origin);
   const loopback = ['localhost', '127.0.0.1'];

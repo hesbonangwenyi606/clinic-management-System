@@ -35,7 +35,7 @@ export async function writeEmailWork(
     cipher.update(JSON.stringify(payload), 'utf8'),
     cipher.final(),
   ]);
-  await db.authEmailOutbox.create({
+  await db.authEmailOutbox.createMany({
     data: {
       ...work,
       id,

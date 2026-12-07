@@ -1192,6 +1192,7 @@ export class MpesaService {
       });
       if (changed.count) {
         await tx.auditLog.create({
+          select: { id: true },
           data: {
             ...auditContext(actorId ? 'EMPLOYEE' : 'SYSTEM', 'FAILURE'),
             userId: actorId,
@@ -1228,6 +1229,7 @@ export class MpesaService {
       const changed = await tx.mpesaAttempt.updateMany(mutation);
       if (changed.count) {
         await tx.auditLog.create({
+          select: { id: true },
           data: {
             ...auditContext('PROVIDER', outcome),
             action,
@@ -1504,6 +1506,7 @@ export class MpesaService {
           });
           if (!association)
             await tx.auditLog.create({
+              select: { id: true },
               data: {
                 ...actor,
                 patientId: patient.id,
@@ -1513,6 +1516,7 @@ export class MpesaService {
               },
             });
           await tx.auditLog.create({
+            select: { id: true },
             data: {
               ...actor,
               patientId: patient.id,
@@ -1542,6 +1546,7 @@ export class MpesaService {
           },
         });
         await tx.auditLog.create({
+          select: { id: true },
           data: {
             ...actor,
             action: reconciledBy

@@ -1,14 +1,21 @@
 import 'reflect-metadata';
 import dotenv from 'dotenv';
 import { resolve } from 'node:path';
-dotenv.config({ path: resolve(process.cwd(), '../../.env') });
+if (process.env.NODE_ENV !== 'production')
+  dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { smtpConfiguration } from './auth/account-email.service';
+import {
+  loadSecretFiles,
+  validateProductionEnvironment,
+} from './config/runtime-environment';
 import { configureApp } from './app.setup';
 import { redisConfiguration } from './redis/redis-config';
 
 async function bootstrap(): Promise<void> {
+  process.env.CMS_PROCESS_KIND = 'api';
+  loadSecretFiles();
+  validateProductionEnvironment('api');
   const port = Number(process.env.CMS_API_PORT ?? 3001);
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -22,17 +29,6 @@ async function bootstrap(): Promise<void> {
   )
     throw new Error('CMS_REDIS_URL and CMS_REDIS_NAMESPACE are required.');
 
-  if (process.env.NODE_ENV === 'production') {
-    if (process.env.CMS_BACKGROUND_JOBS !== 'true')
-      throw new Error('Production requires CMS_BACKGROUND_JOBS=true.');
-    if (
-      !process.env.CMS_MFA_KEY ||
-      !/^[a-f\d]{64}$/i.test(process.env.CMS_MFA_KEY)
-    )
-      throw Error('CMS_MFA_KEY must be set for privileged authentication.');
-    if (!smtpConfiguration())
-      throw Error('Configure production SMTP and APP_PUBLIC_URL.');
-  }
   const app = configureApp(await NestFactory.create(AppModule));
   app.enableShutdownHooks();
   await app.listen(port);

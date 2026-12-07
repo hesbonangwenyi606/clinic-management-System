@@ -41,6 +41,23 @@ test('empty responses and validation errors preserve contract', async (t) => {
   });
 });
 
+test('the production browser can address the API through its own origin', async (t) => {
+  const previous = process.env.NEXT_PUBLIC_API_URL;
+  process.env.NEXT_PUBLIC_API_URL = '/';
+  try {
+    const { api: sameOriginApi } =
+      await import('../src/lib/api.ts?same-origin');
+    const fetch = t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({ status: 'ready' }),
+    );
+    await sameOriginApi('/health/ready');
+    assert.equal(fetch.mock.calls[0].arguments[0], '/api/v1/health/ready');
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = previous;
+  }
+});
+
 test('aborted requests remain aborts and transport failures are actionable', async (t) => {
   const controller = new AbortController();
   controller.abort();

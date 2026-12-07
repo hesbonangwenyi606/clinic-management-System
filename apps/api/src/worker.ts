@@ -8,7 +8,13 @@ import { BackgroundWorker } from './jobs/background-worker';
 import { MpesaDomainModule } from './mpesa/mpesa.module';
 import { PrismaModule } from './prisma/prisma.module';
 
-dotenv.config({ path: resolve(process.cwd(), '../../.env') });
+import {
+  loadSecretFiles,
+  validateProductionEnvironment,
+} from './config/runtime-environment';
+
+if (process.env.NODE_ENV !== 'production')
+  dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 process.env.CMS_PROCESS_KIND = 'worker';
 
 @Module({
@@ -18,6 +24,16 @@ process.env.CMS_PROCESS_KIND = 'worker';
 class WorkerModule {}
 
 async function bootstrap() {
+  try {
+    loadSecretFiles();
+    validateProductionEnvironment('worker');
+  } catch (error) {
+    console.error(
+      error instanceof Error ? error.message : 'Invalid worker configuration.',
+    );
+    process.exitCode = 1;
+    return;
+  }
   const context = await NestFactory.createApplicationContext(WorkerModule, {
     abortOnError: false,
   });
