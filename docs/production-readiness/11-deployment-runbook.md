@@ -57,3 +57,7 @@ Approve RPO and RTO with clinic management. A proposed starting objective for re
 | Suspected privacy incident or privileged compromise | Preserve redacted evidence, isolate affected routes/credentials, revoke sessions as approved, call incident commander and privacy lead. | Establish scope and affected records, rotate relevant keys, test authorizations and record decision/notification timeline with the privacy lead. |
 | Payment or reconciliation discrepancy | Suspend affected payment path, retain internal and provider evidence under restricted access, notify finance and clinical operations. | Independently reconcile the settlement and use approved adjustment workflow. Verify duplicate, delayed and failed settlement handling using simulation before re-enabling. |
 | Clinical workflow inconsistency | Move impacted department to downtime procedure, preserve affected record history, notify clinical lead. | Qualified staff review the correction, trace amendment/audit evidence and authorize reopening after proof of safe workflows. |
+
+## Phase 11 deployment procedure
+
+Follow the [Phase 11 installation, release and rollback runbook](../implementation/phase-11-production-infrastructure/20-deployment-and-rollback-runbook.md) for the repository's production Compose definition, certificate bootstrap and restricted database roles. The procedures above remain the original audit recommendations. The Phase 11 runbook supplies implementation-specific commands and verification boundaries.
