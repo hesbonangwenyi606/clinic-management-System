@@ -64,6 +64,9 @@ RUN node -e '\
   fs.cpSync(source, destination, { recursive: true });'
 
 FROM prisma-runtime AS production-migrate
+ARG VCS_REF=unknown
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/hesbonangwenyi606/clinic-management-System" org.opencontainers.image.revision=$VCS_REF org.opencontainers.image.version=$VERSION org.opencontainers.image.title="clinic-management-system-migration"
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/* \
     && corepack enable
 ENV COREPACK_HOME=/opt/corepack NODE_ENV=production
@@ -91,6 +94,9 @@ RUN pnpm --filter @cms/web exec tsc next.config.ts --target es2022 --module comm
     && printf '%s\n' "$NEXT_PUBLIC_API_URL" > /runtime-config/public-api-base
 
 FROM prisma-runtime AS api
+ARG VCS_REF=unknown
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/hesbonangwenyi606/clinic-management-System" org.opencontainers.image.revision=$VCS_REF org.opencontainers.image.version=$VERSION org.opencontainers.image.title="clinic-management-system-api"
 COPY --from=api-build --chown=node:node /runtime/node_modules ./node_modules
 COPY --from=api-build --chown=node:node /app/apps/api/dist ./dist
 ENV NODE_ENV=production
@@ -99,6 +105,9 @@ EXPOSE 3001
 CMD ["node", "dist/main.js"]
 
 FROM node-runtime AS web
+ARG VCS_REF=unknown
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/hesbonangwenyi606/clinic-management-System" org.opencontainers.image.revision=$VCS_REF org.opencontainers.image.version=$VERSION org.opencontainers.image.title="clinic-management-system-web"
 COPY --from=web-build --chown=node:node /runtime/node_modules ./node_modules
 COPY --from=web-build --chown=node:node /app/apps/web/package.json /runtime-config/next.config.js ./
 COPY --from=web-build --chown=node:node /runtime-config/public-api-base ./.cms-public-api-base
