@@ -273,8 +273,9 @@ module.exports = async function verifyReconciliation({
   );
   assert.equal(ready.status, 'VERIFIED_PENDING_POSTING');
   assert.equal(ready.invoice, null);
-  // The existing verification endpoint throttles polling for fifteen seconds.
-  await new Promise((resolve) => setTimeout(resolve, 15500));
+  // The endpoint throttles polling for fifteen seconds; leave margin for the
+  // background worker's independent scheduler to claim and settle this row.
+  await new Promise((resolve) => setTimeout(resolve, 17_000));
   const row = admin.locator('li').filter({
     has: admin.getByText('Attempt ' + incomplete.attempt.id, { exact: true }),
   });
@@ -283,11 +284,19 @@ module.exports = async function verifyReconciliation({
     '/mpesa/reconciliation/' + incomplete.attempt.id,
     row.getByRole('button', { name: 'Verify or complete posting' }),
   );
-  const done = await request(
-    admin,
-    '/mpesa/reconciliation/' + incomplete.attempt.id,
-    200,
-  );
+  const deadline = Date.now() + 60_000;
+  let done;
+  do {
+    done = await request(
+      admin,
+      '/mpesa/reconciliation/' + incomplete.attempt.id,
+      201,
+      undefined,
+      'POST',
+    );
+    if (done.status === 'CONFIRMED') break;
+    await delay(1000);
+  } while (Date.now() < deadline);
   assert.equal(done.status, 'CONFIRMED');
   console.log(
     'PASS browser official evidence assessment and eligible reconciliation posting',

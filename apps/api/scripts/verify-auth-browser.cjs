@@ -224,6 +224,10 @@ async function setPassword(page, link, value, notice) {
       'PASS browser privileged enrollment and sign-in, restricted pre-MFA access, dashboard session',
     );
     const runId = randomUUID();
+    const uniqueLetters = [...runId.replaceAll('-', '').slice(0, 10)]
+      .map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)))
+      .join('');
+    const paymentPreviewLastName = `Paymentpreview${uniqueLetters}`;
     const employee = `browser-employee-${runId}@example.test`,
       patientEmail = `browser-patient-${runId}@example.test`,
       newEmail = `browser-new-${runId}@example.test`;
@@ -372,7 +376,7 @@ async function setPassword(page, link, value, notice) {
     const registration = user.locator('#register-patient');
     const demographics = {
       firstName: 'Synthetic',
-      lastName: 'Paymentpreview',
+      lastName: paymentPreviewLastName,
       dateOfBirth: '1990-01-15',
     };
     const duplicateCandidate = await request(
@@ -396,7 +400,7 @@ async function setPassword(page, link, value, notice) {
       .fill('Synthetic');
     await registration
       .getByLabel('Last name', { exact: true })
-      .fill('Paymentpreview');
+      .fill(paymentPreviewLastName);
     await registration
       .locator('select[name=patientAction]')
       .selectOption('ROUTINE');
@@ -443,14 +447,35 @@ async function setPassword(page, link, value, notice) {
         process.env.CMS_TEST_DARAJA_FIXTURE_URL,
       );
       assert.equal(fixture.hostname, '127.0.0.1');
+      if (process.env.CMS_TEST_DARAJA_TRACE === 'true') {
+        user.on('request', (request) => {
+          if (request.url().includes('/mpesa/consultation'))
+            console.log(
+              `synthetic-browser-request ${request.method()} ${new URL(request.url()).pathname}`,
+            );
+        });
+        user.on('response', (response) => {
+          if (response.url().includes('/mpesa/consultation'))
+            console.log(
+              `synthetic-browser-response ${response.status()} ${new URL(response.url()).pathname}`,
+            );
+        });
+      }
       await user.getByLabel('M-PESA Phone Number').fill('0712345678');
+      const sendPayment = user.getByRole('button', {
+        name: /Send STK Push/,
+      });
+      if (process.env.CMS_TEST_DARAJA_TRACE === 'true')
+        console.log(
+          `synthetic-payment-button-enabled ${await sendPayment.isEnabled()}`,
+        );
       const [start] = await Promise.all([
         user.waitForResponse(
           (response) =>
             response.url() === api + '/mpesa/consultation' &&
             response.request().method() === 'POST',
         ),
-        user.getByRole('button', { name: /Send STK Push/ }).click(),
+        sendPayment.click(),
       ]);
       assert.equal(start.status(), 201);
       assert.equal((await start.json()).status, 'PENDING');
@@ -475,7 +500,7 @@ async function setPassword(page, link, value, notice) {
       await user.getByRole('heading', { name: 'Successfully paid' }).waitFor();
       const matches = await request(
         admin,
-        '/patients?search=Paymentpreview',
+        '/patients?search=' + encodeURIComponent(paymentPreviewLastName),
         200,
       );
       assert.equal(

@@ -27,6 +27,10 @@ if (require.main === module) {
     const send = (result) => response.end(JSON.stringify(result));
     const checkoutId = () => 'ws_CO_browser_fixture_' + count;
     const path = new URL(request.url, local);
+    if (process.env.CMS_TEST_DARAJA_TRACE === 'true')
+      console.log(
+        `synthetic-daraja-request ${request.method} ${path.pathname}`,
+      );
     if (request.url.startsWith('/oauth/')) {
       send({ access_token: 'synthetic-browser-token', expires_in: '3599' });
     } else if (request.url === '/mpesa/stkpush/v1/processrequest') {

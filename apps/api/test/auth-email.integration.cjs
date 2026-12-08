@@ -414,7 +414,16 @@ test(
           });
           users.push(employee.body.id);
           employeeId = employee.body.id;
-          assert.equal(employee.body.queued, true);
+          assert.equal(
+            employee.body.queued,
+            true,
+            JSON.stringify({
+              backgroundJobsEnabled: process.env.CMS_BACKGROUND_JOBS === 'true',
+              smtpHostConfigured: Boolean(process.env.SMTP_HOST),
+              smtpFromConfigured: Boolean(process.env.SMTP_FROM),
+              localCaptureEnabled: process.env.SMTP_LOCAL_CAPTURE === 'true',
+            }),
+          );
           assert.equal(employee.body.delivered, undefined);
           const pending = await db.authEmailOutbox.findFirstOrThrow({
             where: { userId: employeeId, kind: 'LINK' },
