@@ -1,0 +1,5 @@
+# Production container builds
+
+The existing multi-stage Dockerfile retains the three production targets: `web`, `api`, and `production-migrate`. Build script targets Linux AMD64. API and worker use the exact same API image; no worker image is built. Web is built with `NEXT_PUBLIC_API_URL=/`, so one image can be promoted across same-origin domains. Migration carries Prisma engines, migrations, production grants and the one-shot bootstrap dependencies; deployment only runs migrations, never bootstrap.
+
+Base Node, PostgreSQL, Redis and Nginx references remain explicitly versioned/digest-pinned as in Phase 11. Runtime Node targets run as non-root. Build labels add source, revision, version and component. Buildx is configured for SBOM and provenance and targets AMD64 only; ARM64 is unsupported. A local web target compiled and assembled production dependencies, then failed during final image extraction with `no space left on device` when the host filesystem reached 100% usage. No complete image load, image startup or runtime verification is claimed; API and migration targets were not attempted.

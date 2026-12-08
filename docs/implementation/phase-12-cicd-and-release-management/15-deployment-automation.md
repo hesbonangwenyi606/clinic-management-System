@@ -1,0 +1,5 @@
+# Deployment automation
+
+`infrastructure/deployment/validate-release.sh`, `deploy.sh`, `smoke-test.sh` and `rollback.sh` provide reviewed local deployment entry points. Deploy validates a manifest and authenticated attestations, obtains a nonblocking server `flock`, rejects incomplete previous state, checks required settings, requires executable compatibility and backup prerequisite checks, checks disk space, resolves Compose and pulls immutable references. It records `in_progress`, runs the migration profile before recreating application services, then checks HTTPS/readiness and revision labels and records `active`. Migration or smoke failures record their stage and block another normal deployment. Lock and temporary files are released on exit. It never bootstraps an administrator, seeds synthetic data or removes volumes.
+
+Deployment needs `CMS_DEPLOY_ENV_FILE`, `CMS_DEPLOY_COMPATIBILITY_CHECK`, `CMS_BACKUP_PREREQUISITE_CHECK`, `CMS_DATA_MOUNT`, and optionally project/state/lock paths. It is intentionally not wired to GitHub without host/SSH/known-host verification. Production execution is not performed. No TLS bypass or untrusted remote shell input is used.

@@ -1,0 +1,5 @@
+# Release versioning and manifests
+
+Release tags use `vMAJOR.MINOR.PATCH`, with optional prerelease identifiers. No production tag was created. `scripts/validate-release-manifest.cjs` validates schema version, SemVer, full Git SHA, actual source repository, expected private GHCR repositories and immutable SHA256 digests for web/API/migration, API/worker identity, migration metadata/fingerprint, passing workflow ID, provenance references/revision, SBOM/security evidence and security exception approval/expiry.
+
+Manifest syntax does not establish trust. The manifest includes a `required-before-deployment` attestation policy marker; `validate-release.sh` separately requires GitHub CLI verification of the image and manifest attestations against the expected repository, release tag, revision and workflow identity. Those attestations are configured in the release workflow but have not run. Staging and production must consume the same validated manifest and image digests. Deployment remains unavailable until hosted provenance is produced and authenticated.

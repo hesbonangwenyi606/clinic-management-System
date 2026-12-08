@@ -1,0 +1,5 @@
+# Migration and rollback management
+
+The production migration image runs `scripts/migrate-production.cjs` with the dedicated migration DB secret. Runtime API and worker retain their restricted credentials. Migration failure stops deployment before application services are recreated. Existing historical migration files remain unchanged. No automatic schema rollback, `down -v`, seed or bootstrap is in the deploy procedure.
+
+`rollback.sh` accepts a prior verified manifest only, acquires the same exclusive deployment lock before reading current state, and requires an executable `CMS_ROLLBACK_COMPATIBILITY_CHECK` before invoking deployment. That checker must assess current schema, worker/job compatibility, encryption keys and pending financial/email jobs. No checker is bundled yet; rollback therefore fails closed until a clinic-specific compatibility implementation is independently reviewed. Deployment state records incomplete migration/readiness transitions and blocks retries until an operator resolves them. Incompatible schema changes require a forward fix or coordinated recovery; automated snapshot restoration is Phase 13.

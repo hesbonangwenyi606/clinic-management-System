@@ -61,3 +61,7 @@ Approve RPO and RTO with clinic management. A proposed starting objective for re
 ## Phase 11 deployment procedure
 
 Follow the [Phase 11 installation, release and rollback runbook](../implementation/phase-11-production-infrastructure/20-deployment-and-rollback-runbook.md) for the repository's production Compose definition, certificate bootstrap and restricted database roles. The procedures above remain the original audit recommendations. The Phase 11 runbook supplies implementation-specific commands and verification boundaries.
+
+## Phase 12 release tooling
+
+Phase 12 adds [CI and release workflow documentation](../implementation/phase-12-cicd-and-release-management/PHASE_12_COMPLETION_REPORT.md), immutable-manifest validation and the deployment/rollback scripts under `infrastructure/deployment/`. Use only a reviewed, trusted release manifest. The scripts are not activated against a host until backup readiness, server identity, environment approvals and rollback compatibility checks are configured. The current Phase 12 implementation report records incomplete provenance and verification gates; this section does not authorize staging or production deployment.

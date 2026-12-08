@@ -1,0 +1,7 @@
+# Deployment and rollback verification
+
+Deployment now stops the API and worker services before applying migrations, including when no previous release state file exists. On migration failure, those processes remain stopped and the deployment state requires operator intervention. The deployment lock remains shared with rollback.
+
+Deployment compatibility now rejects changed migration or application-contract fingerprints without explicit reviewed expand-compatibility evidence. The required evidence covers worker contracts, job payloads, encrypted outbox, encryption key compatibility, pending reconciliation, financial posting, and audit/privacy preservation. Release manifests record deterministic worker/job/outbox source fingerprints and a logical outbox-key identifier. Deployment state stores a SHA-256 identity for the active synthetic/production outbox key; rollback requires the target release to exist in deployment history and the key identity to match. It never reverses database migrations.
+
+Focused unit tests cover compatible same-schema rollback, incompatible schema, worker contract mismatch, encryption-key rotation, missing deployment history, missing migration approvals, and required compatibility evidence. A full Compose deployment/migration failure/rollback test was not run because an isolated Docker stack could not safely be created on the full shared filesystem. The compatibility policy is intentionally conservative and may reject legitimate releases until reviewed evidence is recorded.
