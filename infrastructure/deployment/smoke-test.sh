@@ -8,6 +8,8 @@ release_env=${5:?Usage: smoke-test.sh <manifest.json> <env-file> <compose-file> 
 origin=$(grep '^CMS_PROD_ORIGIN=' "$env_file" | cut -d= -f2-)
 [[ "$origin" == https://* ]] || { echo 'Production origin must use HTTPS.' >&2; exit 1; }
 expected=$(node -e 'const fs=require("node:fs"); const path=require("node:path"); process.stdout.write(JSON.parse(fs.readFileSync(path.resolve(process.argv[1]),"utf8")).gitRevision)' "$manifest")
+unset CMS_PROD_DATABASE CMS_SECRET_DIR CMS_PROD_DOMAIN CMS_PROD_ORIGIN
+unset CMS_WEB_IMAGE CMS_API_IMAGE CMS_MIGRATE_IMAGE CMS_RELEASE_REVISION COMPOSE_PROFILES
 compose=(docker compose --project-name "$project" --env-file "$env_file" --env-file "$release_env" -f "$compose_file")
 for service in nginx web api worker db redis; do
   status=$("${compose[@]}" ps --status running --services "$service")

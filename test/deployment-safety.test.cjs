@@ -110,13 +110,17 @@ test('deployment validation fails before Docker when deployment configuration is
 test('deployment releases its lock after a failed backup prerequisite', () => {
   const envFile = path.join(dir, 'complete.env');
   const compose = path.join(dir, 'compose.yaml');
-  const backupCheck = path.join(dir, 'backup-check');
-  const compatibilityCheck = path.join(dir, 'compatibility-check');
+  const secretDir = path.join(dir, 'secrets');
+  fs.mkdirSync(secretDir);
+  fs.writeFileSync(
+    path.join(secretDir, 'cms_auth_email_outbox_key'),
+    'synthetic-key-only',
+  );
   const lock = path.join(dir, 'failed-deploy.lock');
   fs.writeFileSync(
     envFile,
     [
-      'CMS_SECRET_DIR=/tmp/cms-test-secrets',
+      `CMS_SECRET_DIR=${secretDir}`,
       'CMS_TLS_DIR=/tmp/cms-test-tls',
       'CMS_ACME_DIR=/tmp/cms-test-acme',
       'CMS_PROD_DATABASE=cms_prod',
@@ -129,12 +133,6 @@ test('deployment releases its lock after a failed backup prerequisite', () => {
     ].join('\n') + '\n',
   );
   fs.writeFileSync(compose, 'services: {}\n');
-  fs.writeFileSync(backupCheck, '#!/usr/bin/env bash\nexit 1\n', {
-    mode: 0o700,
-  });
-  fs.writeFileSync(compatibilityCheck, '#!/usr/bin/env bash\nexit 0\n', {
-    mode: 0o700,
-  });
   const result = spawnSync(
     'bash',
     [path.join(root, 'infrastructure/deployment/deploy.sh'), manifest],
@@ -146,13 +144,12 @@ test('deployment releases its lock after a failed backup prerequisite', () => {
         CMS_DEPLOY_COMPOSE_FILE: compose,
         CMS_DEPLOY_LOCK_FILE: lock,
         CMS_DEPLOY_STATE_FILE: path.join(dir, 'failed-state.json'),
-        CMS_DEPLOY_COMPATIBILITY_CHECK: compatibilityCheck,
-        CMS_BACKUP_PREREQUISITE_CHECK: backupCheck,
       },
       encoding: 'utf8',
     },
   );
   assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Deployment backup prerequisite rejected/);
   const acquired = spawnSync(
     'bash',
     [
@@ -241,6 +238,7 @@ test('deployment blocks when a previous release state is incomplete', () => {
         CMS_DEPLOY_COMPOSE_FILE: compose,
         CMS_DEPLOY_LOCK_FILE: path.join(dir, 'incomplete.lock'),
         CMS_DEPLOY_STATE_FILE: state,
+        CMS_DEPLOY_LOCK_HELD: 'true',
       },
       encoding: 'utf8',
     },
@@ -329,6 +327,7 @@ test('rollback acquires the deployment lock before checking release state', asyn
         PATH: testPath,
         CMS_DEPLOY_LOCK_FILE: lock,
         CMS_DEPLOY_STATE_FILE: state,
+        CMS_DEPLOY_LOCK_HELD: 'true',
       },
       encoding: 'utf8',
     },

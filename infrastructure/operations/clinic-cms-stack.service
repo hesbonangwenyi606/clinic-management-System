@@ -1,0 +1,21 @@
+[Unit]
+Description=Start the currently deployed Clinic Management System release
+Requires=docker.service
+PartOf=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/clinic-cms/release.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=CMS_DEPLOY_ENV_FILE=/etc/clinic-cms/production.env
+Environment=CMS_DEPLOY_STATE_FILE=/var/lib/clinic-cms/release.json
+Environment=CMS_DEPLOY_LOCK_FILE=/var/lock/clinic-cms-deploy.lock
+Environment=CMS_DEPLOY_PROJECT=clinic-prod
+EnvironmentFile=-/etc/clinic-cms/operations.env
+ExecStart=/opt/clinic-management-system/infrastructure/operations/start-deployed-stack.sh
+TimeoutStartSec=240
+
+[Install]
+WantedBy=multi-user.target

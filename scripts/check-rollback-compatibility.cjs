@@ -9,6 +9,8 @@ function readJson(filename) {
 
 function checkCompatibility(target, current) {
   const fail = (reason) => ({ compatible: false, reason });
+  if (target.gitRevision === current.gitRevision)
+    return fail('selected rollback is already active');
   const old = current.compatibility;
   const next = target.compatibility;
   if (!old || !next) return fail('compatibility evidence is missing');
