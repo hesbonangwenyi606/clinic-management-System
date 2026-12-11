@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Clinic Management System database backup hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=yes
+RandomizedDelaySec=5m
+Unit=clinic-cms-backup.service
+
+[Install]
+WantedBy=timers.target

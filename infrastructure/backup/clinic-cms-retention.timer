@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Clinic Management System backup retention daily
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=yes
+RandomizedDelaySec=15m
+Unit=clinic-cms-retention.service
+
+[Install]
+WantedBy=timers.target

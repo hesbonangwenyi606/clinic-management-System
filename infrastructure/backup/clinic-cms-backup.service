@@ -1,0 +1,25 @@
+[Unit]
+Description=Create an encrypted Clinic Management System PostgreSQL backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=cms-backup
+Group=cms-backup
+UMask=0077
+EnvironmentFile=/etc/clinic-cms/backup.env
+Environment=GNUPGHOME=/etc/clinic-cms/backup-gnupg
+Environment=RCLONE_CONFIG=/etc/clinic-cms/rclone.conf
+ExecStart=/opt/clinic-management-system/infrastructure/backup/backup.sh
+TimeoutStartSec=55m
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/backups/clinic-cms /dev/shm -/var/lib/clinic-cms/metrics
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes

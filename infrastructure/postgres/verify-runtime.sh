@@ -62,3 +62,12 @@ for identity in cms_api cms_worker; do
   fi
   printf 'Verified restricted SQL operations for %s.\n' "$identity"
 done
+
+PGUSER=cms_backup
+PGPASSWORD=$(cat "${CMS_BACKUP_PASSWORD_FILE:?Set CMS_BACKUP_PASSWORD_FILE}")
+export PGUSER PGPASSWORD
+actual=$(db -c "SELECT current_database(), current_user, has_table_privilege('cms_backup', 'public.\"AuditLog\"', 'SELECT'), has_table_privilege('cms_backup', 'public.\"AuditLog\"', 'UPDATE'), (SELECT rolsuper OR rolcreaterole OR rolcreatedb FROM pg_roles WHERE rolname = current_user)")
+[ "$actual" = "$database|cms_backup|t|f|f" ] || { echo 'Backup role is not read-only or is unexpectedly privileged.' >&2; exit 1; }
+denied 'UPDATE "AuditLog" SET action = $$blocked$$ WHERE false' 'backup role write denial'
+denied 'CREATE TABLE public.cms_backup_abuse_test (id integer)' 'backup role schema DDL'
+printf 'Verified read-only backup identity for %s.\n' "$database"

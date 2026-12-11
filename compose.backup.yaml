@@ -1,0 +1,5 @@
+# Optional host-backup access. The dedicated database credentials remain required.
+services:
+  db:
+    ports:
+      - '127.0.0.1:${CMS_BACKUP_DB_PORT:-55432}:5432'

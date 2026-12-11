@@ -1,0 +1,20 @@
+[Unit]
+Description=Apply verified Clinic Management System backup retention
+
+[Service]
+Type=oneshot
+User=cms-backup
+Group=cms-backup
+UMask=0077
+EnvironmentFile=/etc/clinic-cms/backup.env
+ExecStart=/opt/clinic-management-system/infrastructure/backup/retention.sh --apply
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/backups/clinic-cms
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes

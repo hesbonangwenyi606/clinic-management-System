@@ -32,13 +32,17 @@ read_password() {
 CMS_MIGRATOR_PASSWORD=$(read_password "${CMS_MIGRATOR_PASSWORD_FILE:?Set CMS_MIGRATOR_PASSWORD_FILE}")
 CMS_API_PASSWORD=$(read_password "${CMS_API_PASSWORD_FILE:?Set CMS_API_PASSWORD_FILE}")
 CMS_WORKER_PASSWORD=$(read_password "${CMS_WORKER_PASSWORD_FILE:?Set CMS_WORKER_PASSWORD_FILE}")
+CMS_BACKUP_PASSWORD=$(read_password "${CMS_BACKUP_PASSWORD_FILE:?Set CMS_BACKUP_PASSWORD_FILE}")
 if [ "$CMS_MIGRATOR_PASSWORD" = "$CMS_API_PASSWORD" ] ||
   [ "$CMS_MIGRATOR_PASSWORD" = "$CMS_WORKER_PASSWORD" ] ||
-  [ "$CMS_API_PASSWORD" = "$CMS_WORKER_PASSWORD" ]; then
-  echo 'Use independent passwords for the migration, API and worker identities.' >&2
+  [ "$CMS_API_PASSWORD" = "$CMS_WORKER_PASSWORD" ] ||
+  [ "$CMS_BACKUP_PASSWORD" = "$CMS_MIGRATOR_PASSWORD" ] ||
+  [ "$CMS_BACKUP_PASSWORD" = "$CMS_API_PASSWORD" ] ||
+  [ "$CMS_BACKUP_PASSWORD" = "$CMS_WORKER_PASSWORD" ]; then
+  echo 'Use independent passwords for migration, API, worker and backup identities.' >&2
   exit 1
 fi
-export CMS_MIGRATOR_PASSWORD CMS_API_PASSWORD CMS_WORKER_PASSWORD
+export CMS_MIGRATOR_PASSWORD CMS_API_PASSWORD CMS_WORKER_PASSWORD CMS_BACKUP_PASSWORD
 
 directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 psql --no-psqlrc --no-password --dbname "$database" --quiet \
