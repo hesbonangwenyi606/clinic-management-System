@@ -19,7 +19,9 @@ COPY packages ./packages
 
 FROM workspace AS api-build
 RUN pnpm exec turbo run build --filter=@cms/api
-RUN --mount=type=cache,target=/pnpm/store pnpm --filter @cms/api deploy --legacy --offline --ignore-scripts --prod --store-dir=/pnpm/store /runtime
+# Deploy uses a pruned frozen lockfile and can fetch its exact artifacts if
+# the BuildKit content store was not restored with the workspace layers.
+RUN --mount=type=cache,target=/pnpm/store pnpm --config.inject-workspace-packages=true --filter @cms/api deploy --prefer-offline --ignore-scripts --prod --store-dir=/pnpm/store /runtime
 # Prisma's default generator writes alongside the resolved client. Deployment
 # creates a different virtual store, so transfer the generated engine and client.
 RUN node -e 'const fs = require("node:fs"); const path = require("node:path"); const client = (from) => path.resolve(path.dirname(require.resolve("@prisma/client/package.json", { paths: [from] })), "../../.prisma"); fs.cpSync(client("/app/apps/api"), client("/runtime"), { recursive: true });'
@@ -31,7 +33,7 @@ CMD ["node", "apps/api/scripts/initialize.cjs"]
 
 FROM migrate AS production-migrate-build
 USER root
-RUN --mount=type=cache,target=/pnpm/store pnpm --filter @cms/api deploy --legacy --offline --ignore-scripts --prod=false --store-dir=/pnpm/store /migration-runtime
+RUN --mount=type=cache,target=/pnpm/store pnpm --config.inject-workspace-packages=true --filter @cms/api deploy --prefer-offline --ignore-scripts --prod=false --store-dir=/pnpm/store /migration-runtime
 RUN node -e 'const fs = require("node:fs"); const path = require("node:path"); const client = (from) => path.resolve(path.dirname(require.resolve("@prisma/client/package.json", { paths: [from] })), "../../.prisma"); fs.cpSync(client("/app/apps/api"), client("/migration-runtime"), { recursive: true });'
 # The private migration network cannot download an engine at runtime.
 RUN node -e '\
@@ -49,8 +51,8 @@ RUN node -e '\
     const binary = binaries[0]; \
     fs.copyFileSync(path.join(source, binary), path.join(destination, binary)); \
   }'
-# pnpm deploy can omit esbuild's optional platform package from an offline
-# production deploy. The one-shot administrator bootstrap uses tsx at runtime.
+# The one-shot administrator bootstrap uses the build-platform esbuild
+# binary through tsx at runtime.
 RUN node -e '\
   const fs = require("node:fs"); const path = require("node:path"); \
   const platform = process.platform + "-" + process.arch; \
@@ -86,10 +88,11 @@ FROM workspace AS web-build
 ARG NEXT_PUBLIC_API_URL=http://localhost:3001
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm exec turbo run build --filter=@cms/web
-RUN --mount=type=cache,target=/pnpm/store pnpm --filter @cms/web deploy --legacy --offline --ignore-scripts --prod --store-dir=/pnpm/store /runtime
+RUN --mount=type=cache,target=/pnpm/store pnpm --config.inject-workspace-packages=true --filter @cms/web deploy --prefer-offline --ignore-scripts --prod --store-dir=/pnpm/store /runtime
 # Next 15 loads TypeScript config through a runtime TypeScript dependency.
-# Compile the config for the production-only installation.
-RUN pnpm --filter @cms/web exec tsc next.config.ts --target es2022 --module commonjs --skipLibCheck --outDir /runtime-config \
+# Keep the default export in an ES module for the production-only installation.
+RUN pnpm --filter @cms/web exec tsc next.config.ts --target es2022 --module es2022 --moduleResolution bundler --skipLibCheck --outDir /runtime-config \
+    && mv /runtime-config/next.config.js /runtime-config/next.config.mjs \
     && rm -rf apps/web/.next/cache \
     && printf '%s\n' "$NEXT_PUBLIC_API_URL" > /runtime-config/public-api-base
 
@@ -109,7 +112,7 @@ ARG VCS_REF=unknown
 ARG VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/hesbonangwenyi606/clinic-management-System" org.opencontainers.image.revision=$VCS_REF org.opencontainers.image.version=$VERSION org.opencontainers.image.title="clinic-management-system-web"
 COPY --from=web-build --chown=node:node /runtime/node_modules ./node_modules
-COPY --from=web-build --chown=node:node /app/apps/web/package.json /runtime-config/next.config.js ./
+COPY --from=web-build --chown=node:node /app/apps/web/package.json /runtime-config/next.config.mjs ./
 COPY --from=web-build --chown=node:node /runtime-config/public-api-base ./.cms-public-api-base
 COPY --from=web-build --chown=node:node /app/apps/web/.next ./.next
 COPY --from=web-build --chown=node:node /app/apps/web/public ./public

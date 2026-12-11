@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -25,7 +25,7 @@ jobs:
           pnpm db:generate
           pnpm db:validate
           pnpm check
-          node --test test/release-manifest.test.cjs test/deployment-safety.test.cjs
+          node --test test/release-manifest.test.cjs test/deployment-safety.test.cjs test/host-recovery.test.cjs
           git diff --check
         env:
           NEXT_TELEMETRY_DISABLED: '1'
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -176,7 +176,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
@@ -208,7 +208,94 @@ jobs:
           CMS_WEB_IMAGE: ghcr.io/hesbonangwenyi606/clinic-management-system-web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           CMS_API_IMAGE: ghcr.io/hesbonangwenyi606/clinic-management-system-api@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
           CMS_MIGRATE_IMAGE: ghcr.io/hesbonangwenyi606/clinic-management-system-migration@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-        run: docker compose -p cms-ci-config -f compose.prod.yaml config --quiet
+          CMS_PROMETHEUS_DATA_DIR: /tmp/cms-prometheus
+          CMS_GRAFANA_DATA_DIR: /tmp/cms-grafana
+          CMS_GRAFANA_ADMIN_USER: fixture-admin
+          CMS_MONITORING_TEXTFILE_DIR: /tmp/cms-textfile
+          CMS_ALERTMANAGER_CONFIG: /tmp/cms-alertmanager.yml
+          CMS_ALERTMANAGER_DATA_DIR: /tmp/cms-alertmanager
+        run: |
+          docker compose -p cms-ci-config -f compose.prod.yaml config --quiet
+          docker compose -p cms-ci-config -f compose.prod.yaml -f compose.backup.yaml -f compose.monitoring.yaml config --quiet
+
+  operational-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Validate operational scripts and dashboard documents
+        run: |
+          while IFS= read -r -d '' script; do bash -n "$script"; done < <(
+            find infrastructure -name '*.sh' -print0
+          )
+          python3 -m unittest discover -s infrastructure/backup -p 'test_*.py'
+          while IFS= read -r -d '' dashboard; do python3 -m json.tool "$dashboard" >/dev/null; done < <(
+            find infrastructure/monitoring/grafana -name '*.json' -print0
+          )
+      - name: Validate Prometheus and alert rules
+        run: |
+          secret_dir=$(mktemp -d)
+          trap 'rm -f -- "$secret_dir/cms_metrics_token"; rmdir -- "$secret_dir"' EXIT
+          printf '%s\n' 'synthetic-only' > "$secret_dir/cms_metrics_token"
+          docker run --rm --network none \
+            -v "$PWD/infrastructure/monitoring/prometheus:/etc/prometheus:ro" \
+            -v "$secret_dir/cms_metrics_token:/run/secrets/cms_metrics_token:ro" \
+            -w /etc/prometheus --entrypoint /bin/promtool prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
+            check config prometheus.yml
+          docker run --rm --network none \
+            -v "$PWD/infrastructure/monitoring/prometheus:/etc/prometheus:ro" \
+            -w /etc/prometheus --entrypoint /bin/promtool prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
+            test rules alerts.test.yml
+          docker run --rm --network none \
+            -v "$PWD/infrastructure/monitoring/alertmanager:/etc/alertmanager:ro" \
+            --entrypoint /bin/amtool prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba \
+            check-config /etc/alertmanager/alertmanager.example.yml
+
+      - name: Exercise notification delivery and recovery on loopback
+        run: |
+          directory=$(mktemp -d)
+          fixture=$(docker create --network none prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba)
+          trap 'docker rm "$fixture" >/dev/null; rm -f -- "$directory/alertmanager"; rmdir -- "$directory"' EXIT
+          docker cp "$fixture:/bin/alertmanager" "$directory/alertmanager"
+          python3 infrastructure/monitoring/verify-notifications.py "$directory/alertmanager"
+
+  encrypted-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install PostgreSQL 16 clients and rehearsal tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16 gnupg unzip
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - name: Install checksum-pinned rclone
+        run: |
+          archive="$RUNNER_TEMP/rclone-v1.71.2-linux-amd64.zip"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
+            https://downloads.rclone.org/v1.71.2/rclone-v1.71.2-linux-amd64.zip -o "$archive"
+          printf '%s  %s\n' ab9fa5877cee91c64fdfd61a27028a458cf618b39259e5c371dc2ec34a12e415 "$archive" | sha256sum --check
+          unzip -q "$archive" 'rclone-v1.71.2-linux-amd64/rclone' -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/rclone-v1.71.2-linux-amd64" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile && pnpm db:generate
+      - run: pnpm exec turbo run build --filter=@cms/api
+      - name: Rehearse encrypted backup, offsite readback and recovery
+        env:
+          CMS_RECOVERY_HTTP_SMOKE: 'true'
+        run: bash infrastructure/verification/start-recovery-fixtures.sh
+
+      - name: Verify API and dependency failure recovery
+        run: |
+          docker pull redis:8.4.4-alpine@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b
+          bash infrastructure/verification/verify-dependency-recovery.sh
 
   browser-verification:
     runs-on: ubuntu-latest
@@ -216,7 +303,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@9fd676a19091d4595eefd76e4bd31c97133911f1 # v4.2.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
