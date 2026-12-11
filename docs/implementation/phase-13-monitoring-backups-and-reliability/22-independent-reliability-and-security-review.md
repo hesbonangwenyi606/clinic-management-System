@@ -1,0 +1,25 @@
+# Independent reliability and security review
+
+An independent reviewer inspected startup, deployment locking, backup, restore, PostgreSQL grants, monitoring access and test safety. The review found a temporary-file creation defect in startup, a caller-settable deployment lock bypass, deletion of monitoring peers by base deployment, overbroad and non-inheriting backup membership, immutable manifest replacement, unsafe restore cleanup of populated synthetic databases, and a UTC-dependent retention fixture.
+
+The reviewer reran startup with a Docker shim in 0.28 seconds. It preserved all release image digests and revision, waited for database/Redis before starting applications, and refused `migration_failed` before Docker. The reviewer also ran the deployment safety suite and identified a lock-ordering regression in the first fix. The consolidated deployment entry point was then corrected to acquire the lock before validating configuration. Both timer calendar expressions parsed. Compose and monitoring YAML and dashboard JSON parsed. The starting retention suite exposed its date-boundary fixture failure, which was forwarded to the backup implementation owner.
+
+The verification register distinguishes subsequent rehearsal results from this independent source and script review. Actual host reboot and public operation require separate acceptance.
+
+The final independent follow-up rechecked lock coordination, scoped backup grants, migration checksum evidence, the independently trusted manifest digest, empty loopback target validation and startup without orphan deletion. The subsequent approved deployment safety run passed all seven checks. Production data restoration remains a custodian-led runbook procedure.
+
+The monitoring reviewer reproduced missing Docker loopback publications and a Grafana SQLite lock during first-time dashboard provisioning. A dedicated management bridge and SQLite write-ahead logging resolved the failures. The overlay launcher then passed its authentication, target outage and recovery, Prometheus restart, and independent API readiness checks. The worker reviewer exercised an active synthetic provider query through forced termination, stall recovery, retry exhaustion and graceful shutdown.
+
+Fresh image builds found that legacy offline deployment could resolve dependency ranges again and fail without registry metadata. The Dockerfile fix uses pnpm's frozen-lockfile deploy path, and all three local image builds succeeded. Trivy's High and Critical findings on local images remain open for triage before release.
+
+A further independent review found that Compose gives inherited environment variables precedence over the deployment file. The backup gate had read the file directly, which allowed backup evidence and Compose to resolve different targets. Deployment, smoke and boot now clear inherited target identity settings before calling Compose. The boot test injected conflicting values for the database, secret directory, domain and origin and verified that Compose received the reviewed file without those overrides. The deployment safety, host and release-manifest suites passed 7, 2 and 15 checks respectively.
+
+The backup metric publisher now checks preparation errors explicitly because Bash suppresses automatic exit when the caller tests the function's status. A synthetic permissions failure preserved the last successful sample, removed the unpublished file and returned failure. A subsequent retention run passed all four tests.
+
+The review also reproduced hidden S3 endpoint overrides with rclone 1.71.2. Backend-wide and remote-specific environment settings changed the address used on loopback requests when the protected remote configuration omitted an endpoint. The uploader clears these overrides so its HTTPS check covers the endpoint used for transfer. The MinIO rehearsal verified that both overrides could be supplied without diverting the upload or readback. The production-mode check rejected a remote explicitly configured with HTTP.
+
+Rclone 1.76.0 introduced default refusal of HTTPS-to-HTTP redirects. The uploader now enforces that stable minimum for HTTPS destinations and passes the explicit downgrade denial option to both transfer commands. The rehearsal checks rejection of a pre-1.76 version against a closed loopback endpoint before any transfer command runs. [Rclone v1.76.0 changelog](https://rclone.org/changelog/)
+
+## Phase 13A follow-up
+
+Phase 13A reviewed the trust boundary before splitting out the shared runtime function. The production deployment entry point still calls the function only after authentication, backup validation, release checks and pull. The synthetic fixture invokes the same runtime operations with its own state writer and HTTPS smoke predicate. The startup adapter checks target project, digest, revision and allowed Compose commands. The full authenticated deploy/rollback chain remains unverified. This follow-up records local verification by the implementing reviewer and retains the earlier independent reports.

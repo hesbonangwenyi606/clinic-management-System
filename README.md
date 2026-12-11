@@ -183,7 +183,9 @@ In PowerShell use `$env:CMS_TEST_DATABASE = 'true'` before the pnpm commands. Th
 
 With a local API connected to the same approved disposable `_test` database and `CMS_TEST_DATABASE=true`, `pnpm verify:access` creates and removes temporary records while checking administrator, receptionist and clinician access and existing sessions after role changes.
 
-Create and inspect backups with PostgreSQL client tools using `node scripts/database-backup.cjs backup` and `node scripts/database-backup.cjs verify <dump-file>`. Restore drills require `DATABASE_URL` to point to a disposable `_test` database. Run `node scripts/database-backup.cjs restore-test <dump-file> <database_name_test>` with the exact database name as confirmation.
+For Phase 13 operations, use `infrastructure/backup/backup.sh` with the dedicated `cms_backup` identity, OpenPGP recipient and a protected rclone storage configuration. The optional Compose overlays add monitoring and loopback database access for the host backup service. Installation and activation require operator approval. Run the synthetic PostgreSQL 16 and MinIO recovery drill with `bash infrastructure/verification/start-recovery-fixtures.sh` after installing PostgreSQL 16 clients, rclone and GnuPG and generating Prisma Client. See the [operations and recovery report](docs/implementation/phase-13-monitoring-backups-and-reliability/PHASE_13_COMPLETION_REPORT.md) and [backup setup](docs/implementation/phase-13-monitoring-backups-and-reliability/11-postgresql-backup-automation.md).
+
+For private monitoring, combine `compose.prod.yaml` with `compose.monitoring.yaml`, provision the protected metrics token and Grafana password, and keep the management ports bound to loopback. Configure SSH tunneling or an approved private management path. The synthetic rehearsal verifies the dashboard and restricted PostgreSQL and Redis collectors. Production alert routing and collector credentials require operator setup. [Monitoring setup and verification](docs/implementation/phase-13-monitoring-backups-and-reliability/08-infrastructure-monitoring-and-dashboards.md)
 
 ## M-Pesa sandbox
 
@@ -191,7 +193,7 @@ Consultation STK Push uses Safaricom’s Daraja sandbox. Configure the `MPESA_*`
 
 ## Integration and release limits
 
-Billing supports manual M-Pesa and bank receipt records. The consultation STK Push integration uses Daraja sandbox only. Patient accounts must be provisioned by a clinic administrator; public signup is disabled. Automatic bank reconciliation, clinician scheduling/capacity allocation and external clinical terminology integration are not implemented. Care entries do not implement prescribing decision support or diagnostic interpretation. Database backups, production monitoring, privacy/compliance review and clinical acceptance testing must be configured for an actual deployment. This implementation has not been approved for live medical use.
+Billing supports manual M-Pesa and bank receipt records. The consultation STK Push integration uses Daraja sandbox only. Patient accounts must be provisioned by a clinic administrator; public signup is disabled. Automatic bank reconciliation, clinician scheduling/capacity allocation and external clinical terminology integration are not implemented. Care entries do not implement prescribing decision support or diagnostic interpretation. Production backup/monitoring activation, privacy/compliance review and clinical acceptance testing must be completed for an actual deployment. This implementation has not been approved for live medical use.
 
 At registration, review possible name matches before continuing to consultation payment. Use another identifier when available. The warning is advisory. Use **Inpatient Care** to admit a visit and assign a bed.
 

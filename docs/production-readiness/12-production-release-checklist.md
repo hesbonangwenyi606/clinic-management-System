@@ -16,7 +16,10 @@ A check is complete only when the named owner has recorded dated evidence for th
 | Immutable release and security checks | CI owner | Build from lockfile, advisory triage, comprehensive secret/image checks, reviewed digests, protected environments and approved migration | OPEN |
 | Browser and API verification | QA | Staged integration and E2E, unauthorized, duplicate, slow-device and recoverability regressions | OPEN |
 | Performance envelope | SRE and QA | Synthetic scenario metrics, measured resource and connection envelope, documented thresholds and caps | OPEN |
-| Recovery and alerts | SRE and DBA | Encrypted off-site backup, verified restore to clean host, RPO/RTO recorded, alert routing and on-call exercise | OPEN |
+| Recovery and alerts | SRE and DBA | Recent encrypted offsite backup and signed recovery evidence, isolated clean-host restore, RPO/RTO evidence, alert routing and recovery exercise | OPEN |
 | Governance and human approval | Privacy lead, counsel, clinic director | Complete applicable ODPC/DHA, DPIA, retention, notices, vendors and hosting review. Signed clinical, security, finance and release authorization | OPEN |
 | Synthetic staging restriction | SRE and QA | Fresh isolated database, access gateway, TLS, synthetic identity only, egress/payment blocks, no production secrets | OPEN |
 | Rollback and release record | Release manager | Record backup checkpoint, digest, migration compatibility and thresholds. Rehearse rollback and document ownership | OPEN |
+
+
+Review the [Phase 13 verification register](../implementation/phase-13-monitoring-backups-and-reliability/21-verification-report.md) against the intended release and infrastructure. Confirm host startup preserves deployed image identities, protected monitoring and backup storage are provisioned, and provider reconciliation and standby procedures have named owners.

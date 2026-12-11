@@ -1,0 +1,13 @@
+# Backup encryption and offsite storage
+
+The backup host encrypts each custom-format PostgreSQL archive with an approved OpenPGP public key. GnuPG uses AES-256 and integrity protection. Pin the encryption-capable key or subkey fingerprint so GnuPG uses that exact key. Keep only the public key in the backup service keyring. Keep recovery private keys in approved independent custody with a retrieval and revocation procedure. During key rotation, import the new approved public key and update the fingerprint, rehearse a restore, update the independently signed receipt and preserve retired private keys until the last retained backup encrypted under them can expire.
+
+Use a named S3-compatible rclone remote scoped to an explicit bucket and prefix. Store its mode-0600 configuration outside the repository. The uploader requires HTTPS with certificate validation and a maintained stable rclone release at or above v1.76.0 for production. It explicitly disables the HTTPS-to-HTTP redirect opt-in. The older pinned synthetic client is allowed only for the explicit loopback HTTP MinIO endpoint. [Rclone v1.76.0 changelog](https://rclone.org/changelog/)
+
+The production identity requires narrowly scoped list, object write and read permissions for upload and download verification. Keep delete, bucket policy, lifecycle, retention and administrative permissions in a separate identity. Use the provider's dedicated policy controls to restrict privileges and configure versioning or object lock where supported and approved.
+
+The backup uploads the ciphertext under its own unique identifier and verifies the download by SHA-256. It writes the final manifest once after that verification, then checks the manifest round trip. Immutable copy mode and round-trip hashes detect conflicting objects and transfer corruption. Configure provider-side retention and approved protections before storing clinical data.
+
+Set a custom endpoint in the named remote configuration. The uploader clears backend-wide and remote-specific endpoint environment overrides so that endpoint validation and transfer use the same configuration.
+
+Public-key encryption protects confidentiality and detects alteration of an existing ciphertext. A person with the public key can create a new encrypted archive and a replacement manifest, so recovery requires a manifest digest obtained through trusted custody or a verified historical storage version. Record the digest through an independently protected receipt or audit channel, with access governed separately from the uploader. A store with a single mutable namespace and unrestricted production credentials cannot establish the origin or integrity of historical manifests after host compromise.

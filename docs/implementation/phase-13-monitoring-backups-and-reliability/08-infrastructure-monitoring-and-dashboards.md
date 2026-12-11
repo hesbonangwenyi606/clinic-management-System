@@ -1,0 +1,18 @@
+# Infrastructure monitoring and dashboards
+
+Node Exporter provides host filesystem capacity, inodes, CPU, RAM, swap and network counters. The nonroot exporter uses read-only host mounts for host statistics. Keep it on the private observability network with no published port. No service mounts the Docker socket. Where Docker storage is a separate mount, filesystem thresholds capture it independently. For container-level incident inspection use scoped Docker Compose `ps`, `docker inspect` health and restart counts, and `docker stats --no-stream` on the clinic host. Automatic per-container resource and restart metrics remain pending.
+
+Grafana provisions the version-controlled Clinic Operations Overview. Its panels cover availability, alerts, API throughput, error ratio and latency, process resources, filesystem capacity, PostgreSQL connections, locks, transactions and sizes, Redis memory and persistence, BullMQ backlog and stalls, and the age, duration and size of the last offsite-verified backup. Configure `CMS_BACKUP_METRICS_DIR` to the same directory as `CMS_MONITORING_TEXTFILE_DIR` so those samples appear. The dashboard's backup watermark advances after offsite readback. Consult the separately signed recovery receipt for the latest restore verification. Use protected storage for the dashboard, Alertmanager state, Prometheus data and textfile metrics. The collector directory must be writable by the collectors and readable by Node Exporter. Keep the Grafana password in the mounted secret and use SSH forwarding to loopback management ports.
+
+Docker 29.10.1 omitted the configured loopback port mappings when Grafana and Prometheus were attached only to internal bridges. A dedicated management bridge restored both loopback listeners. The observability, edge and data networks remain internal, with no published exporter or application metrics ports. Grafana uses SQLite write-ahead logging after a fresh startup under concurrent load hit a database lock while provisioning the dashboard folder.
+
+An isolated Compose project ran all six pinned monitoring containers alongside pinned PostgreSQL and Redis and the compiled API and worker. The application processes used restricted database roles and a disposable `_test` database. A fixture forwarder connected Prometheus to the worker's test-mode loopback listener. All four Prometheus targets reported healthy, PostgreSQL and Redis numeric textfile metrics appeared, and unauthenticated API and worker metric requests returned 404. Grafana rejected an anonymous dashboard listing, returned the provisioned dashboard after authentication, and queried Prometheus through its provisioned data source. Prometheus detected a controlled Node Exporter outage and recovery and collected fresh samples from all four targets after its own restart. Shutting down the monitoring services left API readiness at HTTP 200. The 2-minute 21-second run covered one host and used the current compiled API and worker mounted into an existing API image.
+
+Run the overlay drill on a Docker host where the checkout user owns the UID 1000 data directories and secret mounts. Prepare the pinned monitoring and database images locally, and use a locally built API image with the repository's pinned Node and OpenSSL as the fixture base. The launcher mounts the current compiled API and dependencies, selects fresh loopback ports, uses a unique Compose project, and removes its own disposable resources on exit.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm db:generate
+pnpm exec turbo run build --filter=@cms/api
+CMS_MONITOR_FIXTURE_API_IMAGE=cms-local:api bash infrastructure/verification/verify-monitoring-overlay.sh
+```
