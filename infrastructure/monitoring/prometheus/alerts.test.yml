@@ -1,0 +1,45 @@
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'up{job="clinic-api",instance="fixture"}'
+        values: '1 0 0 0 0 0 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClinicApiUnavailable
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: ClinicApiUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: clinic-api
+              instance: fixture
+              severity: critical
+            exp_annotations:
+              summary: Clinic API metrics endpoint is unavailable
+              runbook: docs/production-readiness/11-deployment-runbook.md
+      - eval_time: 3m
+        alertname: ClinicApiUnavailable
+        exp_alerts: []
+  - interval: 30s
+    input_series:
+      - series: 'cms_http_requests_total{job="clinic-api",status_class="5xx"}'
+        values: '0+1x21'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClinicApiHighServerErrorRate
+        exp_alerts: []
+  - interval: 30s
+    input_series:
+      - series: 'cms_http_requests_total{job="clinic-api",status_class="5xx"}'
+        values: '0+10x22'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClinicApiHighServerErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: API server error rate exceeds 5 percent
+              runbook: docs/production-readiness/11-deployment-runbook.md

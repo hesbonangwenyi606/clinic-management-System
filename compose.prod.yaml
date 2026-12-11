@@ -19,6 +19,7 @@ x-node: &node
 
 x-backend: &backend
   NODE_ENV: production
+  CMS_RELEASE_REVISION: ${CMS_RELEASE_REVISION:-}
   CMS_REDIS_URL_FILE: /run/secrets/cms_redis_url
   CMS_REDIS_NAMESPACE: ${CMS_REDIS_NAMESPACE:?Set CMS_REDIS_NAMESPACE}
   CMS_AUTH_EMAIL_OUTBOX_KEY_FILE: /run/secrets/cms_auth_email_outbox_key

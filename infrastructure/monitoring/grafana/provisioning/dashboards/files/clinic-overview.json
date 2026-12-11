@@ -1,0 +1,721 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": false,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "up{job=~\"clinic-api|clinic-worker|host\"}",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_postgres_up",
+          "legendFormat": "PostgreSQL",
+          "refId": "B"
+        },
+        {
+          "expr": "cms_redis_up",
+          "legendFormat": "Redis",
+          "refId": "C"
+        }
+      ],
+      "title": "Component availability",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "count by (severity) (ALERTS{alertstate=\"firing\"})",
+          "legendFormat": "{{severity}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Active alerts",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "sum by (status_class) (rate(cms_http_requests_total[5m]))",
+          "legendFormat": "{{status_class}}",
+          "refId": "A"
+        }
+      ],
+      "title": "API request throughput",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(cms_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95",
+          "refId": "A"
+        }
+      ],
+      "title": "API latency",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 14
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "sum(rate(cms_http_requests_total{status_class=\"5xx\"}[5m])) / sum(rate(cms_http_requests_total[5m]))",
+          "legendFormat": "5xx",
+          "refId": "A"
+        }
+      ],
+      "title": "API error ratio",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 14
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "cms_process_resident_memory_bytes{job=~\"clinic-api|clinic-worker\"}",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Process memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 21
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "cms_process_event_loop_delay_p95_seconds{job=~\"clinic-api|clinic-worker\"}",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Event loop latency p95",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 21
+      },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "cms_process_uptime_seconds{job=~\"clinic-api|clinic-worker\"}",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Process uptime",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "cms_host_filesystem_used_ratio",
+          "legendFormat": "{{mountpoint}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Filesystem utilization",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "id": 10,
+      "targets": [
+        {
+          "expr": "node_memory_MemAvailable_bytes",
+          "legendFormat": "Available RAM",
+          "refId": "A"
+        },
+        {
+          "expr": "node_memory_SwapFree_bytes",
+          "legendFormat": "Free swap",
+          "refId": "B"
+        }
+      ],
+      "title": "Host available memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 35
+      },
+      "id": 11,
+      "targets": [
+        {
+          "expr": "cms_postgres_connections",
+          "legendFormat": "Total",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_postgres_active_connections",
+          "legendFormat": "Active",
+          "refId": "B"
+        },
+        {
+          "expr": "cms_postgres_idle_connections",
+          "legendFormat": "Idle",
+          "refId": "C"
+        },
+        {
+          "expr": "cms_postgres_max_connections",
+          "legendFormat": "Budget",
+          "refId": "D"
+        }
+      ],
+      "title": "PostgreSQL connections",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 35
+      },
+      "id": 12,
+      "targets": [
+        {
+          "expr": "cms_postgres_lock_waits",
+          "legendFormat": "Lock waits",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_postgres_long_transactions",
+          "legendFormat": "Long transactions",
+          "refId": "B"
+        },
+        {
+          "expr": "rate(cms_postgres_deadlocks_total[5m])",
+          "legendFormat": "Deadlocks per second",
+          "refId": "C"
+        }
+      ],
+      "title": "PostgreSQL wait and deadlock rates",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 42
+      },
+      "id": 13,
+      "targets": [
+        {
+          "expr": "rate(cms_postgres_commits_total[5m])",
+          "legendFormat": "Commits",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(cms_postgres_rollbacks_total[5m])",
+          "legendFormat": "Rollbacks",
+          "refId": "B"
+        }
+      ],
+      "title": "PostgreSQL transaction rates",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 42
+      },
+      "id": 14,
+      "targets": [
+        {
+          "expr": "cms_postgres_database_bytes",
+          "legendFormat": "Database",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_postgres_table_total_bytes",
+          "legendFormat": "Public tables",
+          "refId": "B"
+        }
+      ],
+      "title": "PostgreSQL database and table size",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 49
+      },
+      "id": 15,
+      "targets": [
+        {
+          "expr": "cms_redis_used_memory",
+          "legendFormat": "Used",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_redis_maxmemory",
+          "legendFormat": "Limit",
+          "refId": "B"
+        }
+      ],
+      "title": "Redis memory and configured limit",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 49
+      },
+      "id": 16,
+      "targets": [
+        {
+          "expr": "cms_redis_aof_enabled",
+          "legendFormat": "AOF enabled",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_redis_aof_write_ok",
+          "legendFormat": "AOF last write OK",
+          "refId": "B"
+        }
+      ],
+      "title": "Redis persistence status",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 56
+      },
+      "id": 17,
+      "targets": [
+        {
+          "expr": "cms_worker_queue_jobs",
+          "legendFormat": "{{state}}",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_email_ready_backlog",
+          "legendFormat": "Email due",
+          "refId": "B"
+        },
+        {
+          "expr": "cms_mpesa_unresolved",
+          "legendFormat": "M-Pesa {{state}}",
+          "refId": "C"
+        }
+      ],
+      "title": "Queue backlog",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 56
+      },
+      "id": 18,
+      "targets": [
+        {
+          "expr": "cms_worker_queue_oldest_waiting_age_seconds",
+          "legendFormat": "Queue waiting",
+          "refId": "A"
+        },
+        {
+          "expr": "cms_email_oldest_ready_age_seconds",
+          "legendFormat": "Email due",
+          "refId": "B"
+        },
+        {
+          "expr": "cms_mpesa_oldest_unresolved_age_seconds",
+          "legendFormat": "M-Pesa unresolved",
+          "refId": "C"
+        }
+      ],
+      "title": "Age of oldest work",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 63
+      },
+      "id": 19,
+      "targets": [
+        {
+          "expr": "rate(cms_worker_job_failed_total[5m])",
+          "legendFormat": "{{work}} failures",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(cms_worker_stalled_jobs_total[5m])",
+          "legendFormat": "Stalls",
+          "refId": "B"
+        }
+      ],
+      "title": "Worker failures and stalls",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 63
+      },
+      "id": 20,
+      "targets": [
+        {
+          "expr": "time() - cms_backup_last_verified_timestamp_seconds",
+          "legendFormat": "Verified backup",
+          "refId": "A"
+        }
+      ],
+      "title": "Verified backup age",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 70
+      },
+      "id": 21,
+      "targets": [
+        {
+          "expr": "cms_backup_last_duration_seconds",
+          "refId": "A"
+        }
+      ],
+      "title": "Last verified backup duration",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clinic-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 70
+      },
+      "id": 22,
+      "targets": [
+        {
+          "expr": "cms_backup_last_artifact_bytes",
+          "refId": "A"
+        }
+      ],
+      "title": "Last verified backup size",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["clinic", "operations"],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "title": "Clinic Operations Overview",
+  "uid": "clinic-ops-overview",
+  "version": 3
+}

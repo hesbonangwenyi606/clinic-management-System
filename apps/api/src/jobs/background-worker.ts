@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { AccountEmailService } from '../auth/account-email.service';
 import { MpesaService } from '../mpesa/mpesa.module';
 import { requestCorrelation } from '../prisma/audit-event';
+import { PrismaService } from '../prisma/prisma.service';
+import { WorkerMetrics } from '../health/worker-metrics';
 import {
   boundedInteger,
   redisClient,
@@ -30,10 +32,12 @@ export class BackgroundWorker
   private registering?: Promise<void>;
   private stopping = false;
   private paymentRunning = false;
+  private metrics?: WorkerMetrics;
 
   constructor(
     private readonly email: AccountEmailService,
     private readonly mpesa: MpesaService,
+    private readonly db: PrismaService,
   ) {}
 
   onApplicationBootstrap() {
@@ -57,11 +61,13 @@ export class BackgroundWorker
     this.producer = redisClient(config, 'producer');
     this.consumer = redisClient(config, 'worker');
     this.queue = new Queue(queueName, { connection: this.producer, prefix });
-    this.queue.on('error', () => undefined);
+    this.queue.on('error', () => this.metrics?.recordRedisFailure());
     this.worker = new Worker(
       queueName,
       async (job) => {
         const correlationId = randomUUID();
+        const started = performance.now();
+        let failed = false;
         try {
           await requestCorrelation.run(correlationId, async () => {
             if (job.name === jobNames.email) await this.email.processPending(2);
@@ -76,13 +82,24 @@ export class BackgroundWorker
             } else throw new Error('Unknown background job.');
           });
         } catch {
+          failed = true;
           this.logger.warn({ event: 'background-job-failed', correlationId });
           throw new Error('Scheduled work failed.');
+        } finally {
+          this.metrics?.record(job.name, started, failed, job.attemptsMade > 0);
         }
       },
       { connection: this.consumer, prefix, concurrency },
     );
-    this.worker.on('error', () => undefined);
+    this.metrics = new WorkerMetrics(
+      this.db,
+      this.queue,
+      () =>
+        this.producer?.status === 'ready' && this.consumer?.status === 'ready',
+    );
+    this.metrics.start();
+    this.worker.on('error', () => this.metrics?.recordRedisFailure());
+    this.worker.on('stalled', () => this.metrics?.recordStall());
 
     const register = async () => {
       try {
@@ -121,6 +138,7 @@ export class BackgroundWorker
 
   async onModuleDestroy() {
     this.stopping = true;
+    this.metrics?.stop();
     clearTimeout(this.timer);
     await this.registering;
     let deadline: ReturnType<typeof setTimeout> | undefined;

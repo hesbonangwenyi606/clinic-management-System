@@ -35,6 +35,7 @@ function production(kind) {
     CMS_REDIS_URL: `redis://:${randomKey()}@redis/0`,
     CMS_REDIS_NAMESPACE: 'clinic-production',
     CMS_AUTH_EMAIL_OUTBOX_KEY: randomKey(),
+    CMS_METRICS_TOKEN: randomKey(),
     SMTP_HOST: 'smtp.example.test',
     SMTP_FROM: 'no-reply@example.test',
   };
@@ -48,6 +49,7 @@ function production(kind) {
       ['DATABASE_URL', 'CMS_REDIS_URL', 'JWT_SECRET'].includes(name)
     )
       values[name + '_FILE'] = '/run/secrets/' + name.toLowerCase();
+  values.CMS_METRICS_TOKEN_FILE = '/run/secrets/cms_metrics_token';
   return values;
 }
 

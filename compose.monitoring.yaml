@@ -1,0 +1,176 @@
+# Optional local/private monitoring overlay. Bind UI ports to loopback and use
+# an SSH tunnel or private administrator network; never publish these ports.
+x-collector: &collector
+  entrypoint: [/bin/sh]
+  user: '1000:1000'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 32
+  mem_limit: 64m
+  cpus: 0.15
+  logging:
+    driver: local
+    options: { max-size: 5m, max-file: '2' }
+  networks: [data]
+  restart: unless-stopped
+
+services:
+  api:
+    environment:
+      CMS_METRICS_TOKEN_FILE: /run/secrets/cms_metrics_token
+    secrets: [cms_metrics_token]
+
+  worker:
+    environment:
+      CMS_METRICS_TOKEN_FILE: /run/secrets/cms_metrics_token
+    secrets: [cms_metrics_token]
+    networks:
+      observability:
+
+  prometheus:
+    image: prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+      - --query.max-concurrency=4
+    read_only: true
+    user: '1000:1000'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 384m
+    cpus: 0.50
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: '3' }
+    volumes:
+      - ./infrastructure/monitoring/prometheus:/etc/prometheus:ro
+      - ${CMS_PROMETHEUS_DATA_DIR:?Set a private Prometheus data directory}:/prometheus
+    secrets: [cms_metrics_token]
+    ports:
+      - '127.0.0.1:9090:9090'
+    networks: [edge, observability, management]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
+    environment:
+      GF_SECURITY_ADMIN_USER: ${CMS_GRAFANA_ADMIN_USER:?Set an administrator username}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_DATABASE_WAL: 'true'
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SERVER_ROOT_URL: http://localhost:3002/
+    read_only: true
+    user: '1000:1000'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.50
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: '3' }
+    tmpfs:
+      - /tmp:mode=1777,size=33554432
+    volumes:
+      - ${CMS_GRAFANA_DATA_DIR:?Set a private Grafana data directory}:/var/lib/grafana
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    secrets: [grafana_admin_password]
+    ports:
+      - '127.0.0.1:3002:3000'
+    networks: [observability, management]
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2@sha256:4032c6d5bfd752342c3e631c2f1de93ba6b86c41db6b167b9a35372c139e7706
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/metrics
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($|/)
+    pid: host
+    user: '65534:65534'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    mem_limit: 64m
+    cpus: 0.15
+    logging:
+      driver: local
+      options: { max-size: 5m, max-file: '2' }
+    volumes:
+      - /:/host:ro,rslave
+      - ${CMS_MONITORING_TEXTFILE_DIR:?Set a private monitoring textfile directory}:/metrics:ro
+    networks: [observability]
+    restart: unless-stopped
+
+  postgres-metrics:
+    <<: *collector
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    command: [/config/postgres.sh]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${CMS_PROD_DATABASE:?Set CMS_PROD_DATABASE}
+      PGUSER: cms_monitor
+    secrets: [postgres_metrics_password]
+    volumes:
+      - ./infrastructure/monitoring/collectors:/config:ro
+      - ${CMS_MONITORING_TEXTFILE_DIR:?Set a private monitoring textfile directory}:/metrics
+
+  redis-metrics:
+    <<: *collector
+    image: redis:8.4.4-alpine@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b
+    command: [/config/redis.sh]
+    secrets: [redis_metrics_password]
+    volumes:
+      - ./infrastructure/monitoring/collectors:/config:ro
+      - ${CMS_MONITORING_TEXTFILE_DIR:?Set a private monitoring textfile directory}:/metrics
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    user: '1000:1000'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 48
+    mem_limit: 128m
+    cpus: 0.25
+    logging:
+      driver: local
+      options: { max-size: 5m, max-file: '2' }
+    volumes:
+      - ${CMS_ALERTMANAGER_CONFIG:?Set the protected alert routing config}:/etc/alertmanager/alertmanager.yml:ro
+      - ${CMS_ALERTMANAGER_DATA_DIR:?Set a private Alertmanager data directory}:/alertmanager
+    secrets: [alert_webhook_token]
+    ports:
+      - '127.0.0.1:9093:9093'
+    networks: [observability, notifications]
+    restart: unless-stopped
+
+networks:
+  observability:
+    internal: true
+  # Docker does not publish ports for containers on internal networks alone.
+  management:
+  notifications:
+
+secrets:
+  cms_metrics_token:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/cms_metrics_token
+  grafana_admin_password:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/grafana_admin_password
+  postgres_metrics_password:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/postgres_metrics_password
+  redis_metrics_password:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/redis_metrics_password
+  alert_webhook_token:
+    file: ${CMS_SECRET_DIR:?Set CMS_SECRET_DIR}/alert_webhook_token

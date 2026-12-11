@@ -5,8 +5,9 @@ import {
   HttpException,
   Logger,
 } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { requestCorrelation } from '../prisma/audit-event';
+import { authenticationThrottled } from '../health/operational-metrics';
 
 @Catch()
 export class PrivateExceptionFilter implements ExceptionFilter {
@@ -19,6 +20,12 @@ export class PrivateExceptionFilter implements ExceptionFilter {
     const http = exception instanceof HttpException ? exception : undefined;
     const status = http?.getStatus() ?? 500;
     const correlationId = requestCorrelation.getStore();
+    if (status === 429) {
+      const route: unknown = host.switchToHttp().getRequest<Request>()
+        .route?.path;
+      if (typeof route === 'string' && route.startsWith('/api/v1/auth/'))
+        authenticationThrottled();
+    }
     if (status >= 500) {
       this.logger.error({ status, correlationId });
     } else if ([401, 403, 429].includes(status)) {

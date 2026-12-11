@@ -13,6 +13,7 @@ const runtimeSecrets = [
   'SMTP_HOST',
   'SMTP_USER',
   'SMTP_PASSWORD',
+  'CMS_METRICS_TOKEN',
 ];
 
 export function loadSecretFiles(names = runtimeSecrets) {
@@ -154,6 +155,13 @@ export function validateProductionEnvironment(kind: 'api' | 'worker') {
       `DATABASE_URL must target the production database as ${role}.`,
     );
   requireFile('DATABASE_URL');
+  if (process.env.CMS_METRICS_TOKEN !== undefined) {
+    requireFile('CMS_METRICS_TOKEN');
+    if (!strongSecret(process.env.CMS_METRICS_TOKEN))
+      throw new Error(
+        'CMS_METRICS_TOKEN has an invalid production credential.',
+      );
+  }
 
   const redis = redisConfiguration();
   if (!redis || !validCredential(new URL(redis.uri).password))

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 if (process.env.NODE_ENV !== 'production')
   dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 import { NestFactory } from '@nestjs/core';
+import { OperationalLogger } from './health/operational-logger';
 import { AppModule } from './app.module';
 import {
   loadSecretFiles,
@@ -29,10 +30,20 @@ async function bootstrap(): Promise<void> {
   )
     throw new Error('CMS_REDIS_URL and CMS_REDIS_NAMESPACE are required.');
 
-  const app = configureApp(await NestFactory.create(AppModule));
+  const production = process.env.NODE_ENV === 'production';
+  const app = configureApp(
+    await NestFactory.create(AppModule, {
+      abortOnError: false,
+      logger: production ? new OperationalLogger('api') : undefined,
+    }),
+  );
   app.enableShutdownHooks();
   await app.listen(port);
-  console.log(`CMS API listening on http://localhost:${port}/api/v1`);
 }
 
-void bootstrap();
+void bootstrap().catch(() => {
+  console.error(
+    'CMS API could not start. Check configuration and dependencies.',
+  );
+  process.exit(1);
+});

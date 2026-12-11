@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import dotenv from 'dotenv';
 import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
+import { OperationalLogger } from './health/operational-logger';
 import { NestFactory } from '@nestjs/core';
 import { AccountEmailModule } from './auth/account-email.module';
 import { BackgroundWorker } from './jobs/background-worker';
@@ -36,6 +37,10 @@ async function bootstrap() {
   }
   const context = await NestFactory.createApplicationContext(WorkerModule, {
     abortOnError: false,
+    logger:
+      process.env.NODE_ENV === 'production'
+        ? new OperationalLogger('worker')
+        : undefined,
   });
   context.enableShutdownHooks();
 }

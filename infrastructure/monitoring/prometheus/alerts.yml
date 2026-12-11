@@ -1,0 +1,160 @@
+groups:
+  - name: clinic-availability
+    rules:
+      - alert: ClinicApiUnavailable
+        expr: up{job="clinic-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Clinic API metrics endpoint is unavailable
+          runbook: docs/production-readiness/11-deployment-runbook.md
+
+      - alert: ClinicApiHighServerErrorRate
+        expr: |
+          (sum(rate(cms_http_requests_total{job="clinic-api",status_class="5xx"}[5m]))
+          / sum(rate(cms_http_requests_total{job="clinic-api"}[5m]))) > 0.05
+          and sum(increase(cms_http_requests_total{job="clinic-api"}[5m])) >= 40
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: API server error rate exceeds 5 percent
+          runbook: docs/production-readiness/11-deployment-runbook.md
+
+      - alert: ClinicApiRequestLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(cms_http_request_duration_seconds_bucket{job="clinic-api"}[10m]))) > 0.75
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: API p95 latency exceeds provisional 750 ms threshold
+          runbook: docs/production-readiness/11-deployment-runbook.md
+
+  - name: clinic-dependencies
+    rules:
+      - alert: ClinicPostgresUnavailable
+        expr: cms_postgres_up == 0 or time() - cms_postgres_sample_timestamp_seconds > 90 or absent(cms_postgres_up)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: PostgreSQL is unavailable or its probe stopped
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicPostgresConnectionsHigh
+        expr: cms_postgres_connections / cms_postgres_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: PostgreSQL connection use exceeds 80 percent
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicRedisUnavailable
+        expr: cms_redis_up == 0 or time() - cms_redis_sample_timestamp_seconds > 90 or absent(cms_redis_up)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis is unavailable or its probe stopped
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicRedisAofUnhealthy
+        expr: cms_redis_aof_enabled != 1 or cms_redis_aof_write_ok != 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis AOF is disabled or its last write failed
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicWorkerUnavailable
+        expr: up{job="clinic-worker"} == 0 or cms_worker_redis_ready == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: Worker metrics or worker Redis connections are unavailable
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicWorkerSamplingFailed
+        expr: cms_worker_database_sample_ok == 0 or cms_worker_queue_sample_ok == 0 or (up{job="clinic-worker"} == 1 unless on(instance, job) cms_worker_sample_timestamp_seconds) or time() - cms_worker_sample_timestamp_seconds > 90
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: Worker queue or durable backlog measurements are unavailable
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicEmailBacklog
+        expr: cms_email_oldest_ready_age_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Due email outbox work exceeds five minutes old
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicPaymentBacklog
+        expr: cms_mpesa_oldest_unresolved_age_seconds > 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Unresolved payment attempts exceed one hour old
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+  - name: clinic-host
+    rules:
+      - alert: ClinicHostMetricsMissing
+        expr: up{job="host"} == 0 or node_textfile_scrape_error == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host exporter or textfile collector is failing
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - record: cms_host_filesystem_used_ratio
+        expr: |
+          (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"} /
+          node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"})
+          and node_filesystem_readonly == 0
+
+      - alert: ClinicDiskUsageWarning
+        expr: cms_host_filesystem_used_ratio > 0.75 and cms_host_filesystem_used_ratio <= 0.90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: A writable filesystem exceeds 75 percent disk use
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicDiskUsageCritical
+        expr: cms_host_filesystem_used_ratio > 0.90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A writable filesystem exceeds 90 percent disk use
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicHostInodesLow
+        expr: 1 - node_filesystem_files_free / node_filesystem_files > 0.85 and node_filesystem_readonly == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: A writable filesystem exceeds 85 percent inode use
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md
+
+      - alert: ClinicBackupOverdue
+        expr: time() - cms_backup_last_verified_timestamp_seconds > 5400 or absent(cms_backup_last_verified_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Verified backup age exceeds the configured schedule and grace period
+          runbook: docs/implementation/phase-13-monitoring-backups-and-reliability/18-operational-runbooks-and-incident-management.md

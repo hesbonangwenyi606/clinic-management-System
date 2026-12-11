@@ -6,6 +6,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { sessionIdleSeconds } from './auth/session';
 import cookieParser from 'cookie-parser';
 import { NextFunction, Request, Response } from 'express';
+import { observeRequest } from './health/operational-metrics';
 
 export function configureApp(app: INestApplication) {
   sessionIdleSeconds();
@@ -43,6 +44,10 @@ export function configureApp(app: INestApplication) {
     const id = randomUUID();
     response.setHeader('X-Request-Id', id);
     requestCorrelation.run(id, next);
+  });
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    observeRequest(request, response);
+    next();
   });
   app.use(cookieParser());
   app.enableCors({
