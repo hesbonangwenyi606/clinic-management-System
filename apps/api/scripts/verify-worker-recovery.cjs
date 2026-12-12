@@ -244,16 +244,27 @@ async function run() {
     );
 
     startWorker();
-    await until(
-      'Interrupted BullMQ sweep did not recover as a stalled job.',
-      85,
-      async () => {
-        const job = await queue.getJob(interrupted.id);
-        return (
-          job?.stalledCounter === 1 && (await job.getState()) === 'completed'
-        );
-      },
-    );
+    let recoveryState = 'unknown';
+    let stalledCount = 0;
+    try {
+      // Allow a prior worker's Redis check lease to expire, then allow
+      // multiple 30-second scans for marking and recovering the active job.
+      await until(
+        'Interrupted BullMQ sweep did not recover as a stalled job.',
+        125,
+        async () => {
+          const job = await queue.getJob(interrupted.id);
+          recoveryState = job ? await job.getState() : 'missing';
+          stalledCount = job?.stalledCounter ?? 0;
+          return stalledCount === 1 && recoveryState === 'completed';
+        },
+      );
+    } catch (error) {
+      console.error(
+        `Synthetic sweep state ${recoveryState}, stall count ${stalledCount}.`,
+      );
+      throw error;
+    }
     const settled = await until(
       'Expired payment lease was not rediscovered.',
       35,

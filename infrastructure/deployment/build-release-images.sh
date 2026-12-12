@@ -18,6 +18,7 @@ for target in web api production-migrate; do
     --build-arg NEXT_PUBLIC_API_URL=/ \
     --build-arg VCS_REF="$VCS_REF" \
     --build-arg VERSION="$RELEASE_TAG" \
+    --no-cache-filter node-runtime,production-migrate \
     --cache-from "type=gha,scope=cms-production-$target" \
     --cache-to "type=gha,scope=cms-production-$target,mode=max" \
     --label "org.opencontainers.image.created=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" \
