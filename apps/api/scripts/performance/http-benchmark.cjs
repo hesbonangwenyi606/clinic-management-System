@@ -40,17 +40,35 @@ const scenarios = {
   beds: '/workflows/beds',
   financial: '/operations/reports?from=2025-01-10&to=2025-01-16',
   flow: '/operations/patient-flow?from=2025-01-10&to=2025-01-16',
-  audit: '/operations/audit-events?page=1&pageSize=25',
+  audit: '/operations/audit-events',
+  portal: '/operations/portal',
   export: '/privacy/patients/:id/export',
 };
 const scenario = process.env.CMS_BENCH_HTTP_SCENARIO ?? 'directory';
-assert.ok(Object.hasOwn(scenarios, scenario), 'Unknown HTTP scenario.');
-let route = scenarios[scenario];
-if (route.includes(':id')) {
-  const id = process.env.CMS_BENCH_RECORD_ID ?? '';
-  assert.match(id, /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
-  route = route.replace(':id', id);
-}
+const readMix = [
+  'directory',
+  'visits',
+  'chart',
+  'laboratory',
+  'pharmacy',
+  'search',
+  'directory',
+  'beds',
+  'audit',
+  'financial',
+  'flow',
+];
+const operations = scenario === 'clinic-read-mix' ? readMix : [scenario];
+const routes = Object.fromEntries(
+  operations.map((operation) => {
+    assert.ok(Object.hasOwn(scenarios, operation), 'Unknown HTTP scenario.');
+    const route = scenarios[operation];
+    if (!route.includes(':id')) return [operation, route];
+    const id = process.env.CMS_BENCH_RECORD_ID ?? '';
+    assert.match(id, /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+    return [operation, route.replace(':id', id)];
+  }),
+);
 
 const stages = (process.env.CMS_BENCH_HTTP_STAGES ?? '5,10,25')
   .split(',')
@@ -66,11 +84,12 @@ assert.ok(
   ),
 );
 const seconds = Number(process.env.CMS_BENCH_SECONDS ?? 5);
-assert.ok(Number.isInteger(seconds) && seconds >= 2 && seconds <= 30);
-const period = 500;
+assert.ok(Number.isInteger(seconds) && seconds >= 2 && seconds <= 120);
+const period = Number(process.env.CMS_BENCH_HTTP_PERIOD_MS ?? 500);
+assert.ok(Number.isInteger(period) && period >= 500 && period <= 10000);
 
-async function request() {
-  const response = await fetch(new URL('/api/v1' + route, target), {
+async function request(operation) {
+  const response = await fetch(new URL('/api/v1' + routes[operation], target), {
     headers: { Cookie: cookie },
     signal: AbortSignal.timeout(5000),
     redirect: 'error',
@@ -89,8 +108,10 @@ function percentiles(samples) {
   };
   return {
     p50Ms: percentile(0.5),
+    p90Ms: percentile(0.9),
     p95Ms: percentile(0.95),
     p99Ms: percentile(0.99),
+    maxMs: percentile(1),
   };
 }
 
@@ -99,22 +120,37 @@ async function sample(concurrency) {
   const successes = [];
   const counts = { success: 0, rateLimited: 0, errors: 0 };
   let bytes = 0;
+  const byOperation = {};
   const start = performance.now();
   await Promise.all(
     Array.from({ length: concurrency }, async (_, lane) => {
+      let nextOperation = lane;
       await delay((lane * period) / concurrency);
       while (performance.now() < start + seconds * 1000) {
+        const operation = operations[nextOperation++ % operations.length];
+        const resultCounts = (byOperation[operation] ??= {
+          success: 0,
+          rateLimited: 0,
+          errors: 0,
+        });
         const before = performance.now();
         try {
-          const result = await request();
-          if (result.status === 429) counts.rateLimited++;
-          else if (result.status >= 200 && result.status < 300) {
+          const result = await request(operation);
+          if (result.status === 429) {
+            counts.rateLimited++;
+            resultCounts.rateLimited++;
+          } else if (result.status >= 200 && result.status < 300) {
             counts.success++;
+            resultCounts.success++;
             bytes += result.bytes;
             successes.push(performance.now() - before);
-          } else counts.errors++;
+          } else {
+            counts.errors++;
+            resultCounts.errors++;
+          }
         } catch {
           counts.errors++;
+          resultCounts.errors++;
         }
         const elapsed = performance.now() - before;
         latencies.push(elapsed);
@@ -136,9 +172,10 @@ async function sample(concurrency) {
       attemptsPerSecond: Number((total / elapsedSeconds).toFixed(2)),
       errorRate: total ? counts.errors / total : null,
       decodedSuccessBytes: bytes,
+      byOperation,
     }),
   );
-  return counts.errors;
+  return counts.errors === 0 && counts.success > 0;
 }
 
 async function main() {
@@ -149,19 +186,23 @@ async function main() {
   } finally {
     await db.$disconnect();
   }
-  const warmup = await request();
-  assert.ok(
-    warmup.status >= 200 && warmup.status < 300,
-    'Synthetic warmup failed.',
-  );
+  for (const operation of Object.keys(routes)) {
+    const warmup = await request(operation);
+    assert.ok(
+      warmup.status === 429 || (warmup.status >= 200 && warmup.status < 300),
+      `Synthetic warmup failed for ${operation} (HTTP ${warmup.status}).`,
+    );
+  }
   for (const concurrency of stages) {
-    if (await sample(concurrency)) process.exitCode = 1;
+    if (!(await sample(concurrency))) process.exitCode = 1;
   }
 }
 
-main().catch(() => {
+main().catch((error) => {
   console.error(
-    'HTTP benchmark failed. Check the isolated database, server and synthetic session.',
+    error instanceof assert.AssertionError
+      ? error.message
+      : 'HTTP benchmark failed. Check the isolated database, server and synthetic session.',
   );
   process.exitCode = 1;
 });
