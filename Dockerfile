@@ -69,10 +69,10 @@ FROM prisma-runtime AS production-migrate
 ARG VCS_REF=unknown
 ARG VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/hesbonangwenyi606/clinic-management-System" org.opencontainers.image.revision=$VCS_REF org.opencontainers.image.version=$VERSION org.opencontainers.image.title="clinic-management-system-migration"
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/* \
-    && corepack enable
-ENV COREPACK_HOME=/opt/corepack NODE_ENV=production
-COPY --from=production-migrate-build /opt/corepack /opt/corepack
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx
+ENV NODE_ENV=production
 COPY --from=production-migrate-build /migration-runtime/node_modules ./node_modules
 COPY package.json ./
 COPY apps/api/prisma.config.ts apps/api/tsconfig.json ./
@@ -100,6 +100,7 @@ FROM prisma-runtime AS api
 ARG VCS_REF=unknown
 ARG VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/hesbonangwenyi606/clinic-management-System" org.opencontainers.image.revision=$VCS_REF org.opencontainers.image.version=$VERSION org.opencontainers.image.title="clinic-management-system-api"
+RUN rm -rf /usr/local/lib/node_modules/npm && rm -f /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=api-build --chown=node:node /runtime/node_modules ./node_modules
 COPY --from=api-build --chown=node:node /app/apps/api/dist ./dist
 ENV NODE_ENV=production
@@ -111,6 +112,7 @@ FROM node-runtime AS web
 ARG VCS_REF=unknown
 ARG VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/hesbonangwenyi606/clinic-management-System" org.opencontainers.image.revision=$VCS_REF org.opencontainers.image.version=$VERSION org.opencontainers.image.title="clinic-management-system-web"
+RUN rm -rf /usr/local/lib/node_modules/npm && rm -f /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=web-build --chown=node:node /runtime/node_modules ./node_modules
 COPY --from=web-build --chown=node:node /app/apps/web/package.json /runtime-config/next.config.mjs ./
 COPY --from=web-build --chown=node:node /runtime-config/public-api-base ./.cms-public-api-base

@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
-const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { chmodSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -69,7 +69,8 @@ test('unreadable or broadly readable secret files are rejected without filenames
   const directory = mkdtempSync(join(tmpdir(), 'cms11-secret-test-'));
   t.after(() => rmSync(directory, { recursive: true }));
   const file = join(directory, 'jwt_secret');
-  writeFileSync(file, randomKey(), { mode: 0o644 });
+  writeFileSync(file, randomKey(), { mode: 0o600 });
+  chmodSync(file, 0o644);
   isolatedEnvironment(t, { JWT_SECRET_FILE: file });
   assert.throws(() => loadSecretFiles(['JWT_SECRET']), {
     message: 'Cannot read a protected secret file for JWT_SECRET.',

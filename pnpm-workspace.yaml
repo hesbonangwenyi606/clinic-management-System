@@ -11,3 +11,6 @@ overrides:
   'next>postcss': 8.5.23
   '@prisma/config>effect': 3.22.1
   'terser-webpack-plugin>terser': 5.51.3
+  '@prisma/config@6.19.3>deepmerge-ts': 8.0.0
+  '@nestjs/cli@11.0.24>glob': 14.0.8
+  '@typescript-eslint/typescript-estree@8.63.0>minimatch': 11.0.12
