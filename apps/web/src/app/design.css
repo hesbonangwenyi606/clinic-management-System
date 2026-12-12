@@ -11,6 +11,7 @@
 }
 
 :root {
+  --muted: #52697c;
   --clinic-surface: #fff;
   --clinic-ink: #172c3b;
   --clinic-muted: #edf4f7;

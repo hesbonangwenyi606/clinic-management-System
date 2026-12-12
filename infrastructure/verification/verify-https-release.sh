@@ -4,7 +4,7 @@ umask 077
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root"
 if [[ ${_CMS_HTTPS_FIXTURE_CLEAN:-} != true ]]; then
-  exec env -i PATH="$PATH" _CMS_HTTPS_FIXTURE_CLEAN=true bash "$root/infrastructure/verification/verify-https-release.sh" "$@"
+  exec env -i PATH="$PATH" CMS_TEST_FRONTEND_AXE_PATH="${CMS_TEST_FRONTEND_AXE_PATH:-}" _CMS_HTTPS_FIXTURE_CLEAN=true bash "$root/infrastructure/verification/verify-https-release.sh" "$@"
 fi
 recovery_only=false
 if [[ ${1:-} == --recovery-only ]]; then
@@ -145,6 +145,9 @@ browser_status=0
 edge_status=0
 if [[ "$recovery_only" == false ]]; then
   node apps/api/scripts/verify-auth-browser.cjs >"$work/browser.log" 2>&1 || browser_status=$?
+  if [[ -n "${CMS_TEST_FRONTEND_AXE_PATH:-}" ]]; then
+    grep '^CMS_FRONTEND_PROFILE ' "$work/browser.log" || true
+  fi
   milestones=$(awk '/^PASS / {count++} END {print count+0}' "$work/browser.log")
   printf 'Chromium browser milestones passed: %s of 50\n' "$milestones"
   if (( browser_status != 0 || milestones != 50 )); then

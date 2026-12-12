@@ -259,7 +259,12 @@ export default function Inpatient({
             </div>
             <span>{rows.length} on this page</span>
           </div>
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label="Admission activity table"
+            tabIndex={0}
+          >
             <table>
               <thead>
                 <tr>

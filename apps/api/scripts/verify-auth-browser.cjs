@@ -829,6 +829,14 @@ async function setPassword(page, link, value, notice) {
       clinical,
       financial,
     });
+    const axePath = process.env.CMS_TEST_FRONTEND_AXE_PATH;
+    if (axePath) {
+      assert.ok(isAbsolute(axePath));
+      const {
+        profileSyntheticBrowser,
+      } = require('./profile-synthetic-browser.cjs');
+      await profileSyntheticBrowser(browser, base, admin, portal, axePath);
+    }
     const auditDetail = admin.getByRole('region', {
       name: 'Audit event detail',
     });
