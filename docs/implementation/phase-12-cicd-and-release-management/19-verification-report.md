@@ -52,3 +52,13 @@ Source inspection located the merge call in Prisma 6.19.3's TypeScript and JavaS
 ## Phase 13A follow-up
 
 The checked-in HTTPS launcher reproduced 50 browser milestones and all four edge checks with the actual local images pinned by digest. The separate runtime rehearsal exercised the shared deployment stage against real Docker and PostgreSQL with fixture state, while the production entry point retains its original manifest, attestations, backup, pull and image-label checks. Compatible runtime rollback and incompatible rollback checks provide complementary evidence. Published immutable artifacts, authenticated full deployment and rollback failure injection, hosted execution and security findings remain open. [Phase 13A report](../phase-13-monitoring-backups-and-reliability/24-final-closeout-report.md)
+
+## Phase 14 follow-up
+
+Authenticated CI verification of the Phase 14 starting revision found failures in dependency audit and PostgreSQL client setup for encrypted recovery. The local pinned Ubuntu runner and dependency override remain worktree changes pending hosted proof. The authenticated publication and promotion chain remains open. See the [Phase 14 release assessment](../phase-14-comprehensive-verification/05-supply-chain-and-release-verification.md).
+
+## Phase 14 follow-up
+
+Authenticated GitHub Actions evidence is now available for `2b1e3977b05f941d758f6ef523542487402ca553`. The hosted validation run passed eight jobs, including the compiled-host Chromium regression, and stopped the encrypted-recovery job at PostgreSQL 16 client installation. The source-security run passed its secret and infrastructure job and failed dependency audit with one high and five moderate advisories. The worktree pins the recovery job to the Ubuntu 24.04 runner. The change needs its own hosted result.
+
+Phase 14 reran the 24 deployment, release-manifest and host-recovery checks and the small encrypted recovery rehearsal locally. Authenticated publication, attestation-led deployment and rollback, and final security disposition remain open. The Phase 12 verdict remains `PHASE_12_PARTIALLY_COMPLETE`. See the [Phase 14 release evidence](../phase-14-comprehensive-verification/05-supply-chain-and-release-verification.md) for commands, timing and links to both hosted runs.

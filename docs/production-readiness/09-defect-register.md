@@ -39,3 +39,7 @@ Effort is in engineer-days unless otherwise specified. Linked sections contain i
 | ARCH-02 | P3 | Workspace | Handwritten contract drift and runtime pinning | [Architecture](01-current-architecture.md), `package.json:5–16` | Reduced reproducibility | Pin runtime and check contracts | 1–3d | VERIFIED_PARTIAL |
 
 **DEP-01 detail.** Lead architect. Depends on mapping the installed, built and shipped dependency graphs. Existing lockfile resolves audit-flagged packages. Registry output confirms advisory matches and does not establish exploitability. Accept when security reviews reachable issues by deployment surface, signs any residual exception against exact digests and reruns dependency and image checks with a reviewed lockfile. Avoid blind major upgrades.
+
+## Phase 14 follow-up
+
+This table preserves the original findings. The [Phase 14 reconciliation](../implementation/phase-14-comprehensive-verification/23-original-defect-register-reconciliation.md) maps all 33 IDs to current source, evidence, residual risks, owners and next actions.

@@ -65,3 +65,7 @@ Follow the [Phase 11 installation, release and rollback runbook](../implementati
 ## Phase 12 release tooling
 
 Phase 12 adds [CI and release workflow documentation](../implementation/phase-12-cicd-and-release-management/PHASE_12_COMPLETION_REPORT.md), immutable-manifest validation and the deployment/rollback scripts under `infrastructure/deployment/`. Use only a reviewed, trusted release manifest. The scripts are not activated against a host until backup readiness, server identity, environment approvals and rollback compatibility checks are configured. The current Phase 12 implementation report records incomplete provenance and verification gates; this section does not authorize staging or production deployment.
+
+## Phase 14 evidence handoff
+
+Use the [current staging checklist](../implementation/phase-14-comprehensive-verification/25-staging-acceptance-checklist.md) before planning the first restricted deployment. Record exact artifact identities, auth and TLS checks, backup custody, observed recovery and controlled rollback.

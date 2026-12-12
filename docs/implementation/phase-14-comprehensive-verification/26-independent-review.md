@@ -1,0 +1,7 @@
+# Independent review
+
+Separate agents reviewed dependency and container risks, infrastructure/release/recovery, and frontend accessibility and browser verification. Their findings and evidence are recorded in [dependency remediation](03-dependency-security-remediation.md), [release verification](05-supply-chain-and-release-verification.md) and [frontend verification](13-frontend-and-browser-verification.md). GitHub's exact-revision failure logs were independently reviewed and distinguished runner package installation from test failures. The performance rerun reproduced patient-flow sensitivity and exposed an invalid audit harness request, which was corrected and verified.
+
+Dedicated clinical-owner, financial-owner, accessibility specialist and organizational approval have not occurred. Workstream review does not constitute a final independent release signoff.
+
+An independent clinical and financial reviewer matched the claims to source tests, browser milestones and PostgreSQL results. The review confirmed receipt replay and conflict behavior, Nairobi reversal boundaries, stock/dispense races and audit rollback. It found no reproduced material clinical or financial application defect. Older due work competing for a four-item email batch is plausible in the reused-database failure. The failed run did not capture its backlog. A separate fresh database passed all 29 full-suite assertions.

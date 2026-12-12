@@ -202,3 +202,7 @@ Phase 2 separates clinical chart access from administrative patient and visit ac
 Accountants and administrators can review unresolved consultation attempts under **Reports → M-Pesa reconciliation**. Recorded collections use posting date in Africa/Nairobi. Internal payment corrections appear by correction date and reopen the affected invoice balance. Any return of money is handled separately.
 
 Reception can choose **Register without payment** to open an unpaid consultation for ordinary billing. Accountants and administrators can record evidence against an official provider source, review unmatched transactions and explicitly associate a verified consultation with an existing patient. The [Phase 8A reconciliation procedure](docs/implementation/phase-08-financial-integrity/15-final-reconciliation-and-closeout.md) describes verification and exceptions.
+
+## Phase 14 verification
+
+Phase 14 records exact-revision CI failures, targeted dependency remediation, synthetic regression and measured performance limits. The current verdict permits staging preparation. See the [Phase 14 completion report](docs/implementation/phase-14-comprehensive-verification/PHASE_14_COMPLETION_REPORT.md) and [verification register](docs/implementation/phase-14-comprehensive-verification/27-final-verification-register.md).

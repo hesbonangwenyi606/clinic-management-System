@@ -1,0 +1,905 @@
+{
+  "scope": "Disposable local PostgreSQL, compiled API on loopback, pre-dependency-remediation worktree",
+  "fixture": {
+    "databaseBytes": 117308439,
+    "migrations": 33,
+    "patients": 10000,
+    "visits": 50000,
+    "careEntries": 25000,
+    "prescriptions": 16667,
+    "invoices": 25000,
+    "payments": 12500,
+    "auditEvents": 100000
+  },
+  "conditions": {
+    "dataset": {
+      "patients": 10000,
+      "visits": 50000,
+      "auditEvents": 100000,
+      "stockItems": 2500
+    },
+    "node": "v24.19.0",
+    "cpuCount": 8,
+    "memoryBytes": 16382234624,
+    "postgres": "PostgreSQL 16.16 (Debian 16.16-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "maxConnections": "40",
+    "sharedBuffers": "64MB",
+    "measuredLayer": "service and PostgreSQL including JSON serialization"
+  },
+  "service": [
+    {
+      "workflow": "financial report",
+      "concurrency": 5,
+      "elapsedMs": 5127,
+      "attempts": 83,
+      "errors": 0,
+      "p50Ms": 294.87,
+      "p95Ms": 428.54,
+      "p99Ms": 488.3,
+      "requestsPerSecond": 16.19,
+      "meanResultBytes": 75282,
+      "nodeCpuMs": 2513,
+      "maxRssBytes": 174604288,
+      "peakDatabaseConnections": 6,
+      "eventLoopDelayP99Ms": 81.46
+    },
+    {
+      "workflow": "patient flow report",
+      "concurrency": 5,
+      "elapsedMs": 5654,
+      "attempts": 10,
+      "errors": 0,
+      "p50Ms": 2675.93,
+      "p95Ms": 3034.2,
+      "p99Ms": 3034.2,
+      "requestsPerSecond": 1.77,
+      "meanResultBytes": 1350252,
+      "nodeCpuMs": 8102,
+      "maxRssBytes": 345096192,
+      "peakDatabaseConnections": 7,
+      "eventLoopDelayP99Ms": 355.99
+    },
+    {
+      "workflow": "audit lookup",
+      "concurrency": 5,
+      "elapsedMs": 5028,
+      "attempts": 938,
+      "errors": 0,
+      "p50Ms": 21.46,
+      "p95Ms": 62.88,
+      "p99Ms": 91.5,
+      "requestsPerSecond": 186.57,
+      "meanResultBytes": 8110,
+      "nodeCpuMs": 4166,
+      "maxRssBytes": 353394688,
+      "peakDatabaseConnections": 7,
+      "eventLoopDelayP99Ms": 87.95
+    }
+  ],
+  "http": [
+    {
+      "scenario": "clinic-read-mix",
+      "concurrency": 5,
+      "elapsedSeconds": 3.4,
+      "attempts": 30,
+      "success": 30,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 78.36,
+        "p90Ms": 163.47,
+        "p95Ms": 212.37,
+        "p99Ms": 352.21,
+        "maxMs": 352.21
+      },
+      "successfulAttempts": {
+        "p50Ms": 78.36,
+        "p90Ms": 163.46,
+        "p95Ms": 212.37,
+        "p99Ms": 352.21,
+        "maxMs": 352.21
+      },
+      "attemptsPerSecond": 8.82,
+      "errorRate": 0,
+      "decodedSuccessBytes": 262903,
+      "byOperation": {
+        "directory": {
+          "success": 5,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "visits": {
+          "success": 2,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "chart": {
+          "success": 3,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "laboratory": {
+          "success": 4,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "pharmacy": {
+          "success": 5,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "search": {
+          "success": 5,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "beds": {
+          "success": 3,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "audit": {
+          "success": 2,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "financial": {
+          "success": 1,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "clinic-read-mix",
+      "concurrency": 10,
+      "elapsedSeconds": 4.08,
+      "attempts": 51,
+      "success": 51,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 144.5,
+        "p90Ms": 529.81,
+        "p95Ms": 1772.1,
+        "p99Ms": 1945.34,
+        "maxMs": 1945.34
+      },
+      "successfulAttempts": {
+        "p50Ms": 144.49,
+        "p90Ms": 529.81,
+        "p95Ms": 1772.1,
+        "p99Ms": 1945.33,
+        "maxMs": 1945.33
+      },
+      "attemptsPerSecond": 12.51,
+      "errorRate": 0,
+      "decodedSuccessBytes": 7508537,
+      "byOperation": {
+        "directory": {
+          "success": 8,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "visits": {
+          "success": 2,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "chart": {
+          "success": 3,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "laboratory": {
+          "success": 4,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "pharmacy": {
+          "success": 5,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "search": {
+          "success": 6,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "beds": {
+          "success": 6,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "audit": {
+          "success": 6,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "financial": {
+          "success": 6,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "flow": {
+          "success": 5,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "directory",
+      "concurrency": 5,
+      "elapsedSeconds": 3.5,
+      "attempts": 31,
+      "success": 31,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 19.65,
+        "p90Ms": 29.27,
+        "p95Ms": 63.01,
+        "p99Ms": 80.52,
+        "maxMs": 80.52
+      },
+      "successfulAttempts": {
+        "p50Ms": 19.65,
+        "p90Ms": 29.27,
+        "p95Ms": 63.01,
+        "p99Ms": 80.52,
+        "maxMs": 80.52
+      },
+      "attemptsPerSecond": 8.86,
+      "errorRate": 0,
+      "decodedSuccessBytes": 179769,
+      "byOperation": {
+        "directory": {
+          "success": 31,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "directory",
+      "concurrency": 10,
+      "elapsedSeconds": 3.5,
+      "attempts": 61,
+      "success": 42,
+      "rateLimited": 19,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 52.02,
+        "p90Ms": 103.81,
+        "p95Ms": 111.48,
+        "p99Ms": 183.02,
+        "maxMs": 183.02
+      },
+      "successfulAttempts": {
+        "p50Ms": 66.58,
+        "p90Ms": 110.51,
+        "p95Ms": 142.6,
+        "p99Ms": 183.01,
+        "maxMs": 183.01
+      },
+      "attemptsPerSecond": 17.43,
+      "errorRate": 0,
+      "decodedSuccessBytes": 243558,
+      "byOperation": {
+        "directory": {
+          "success": 42,
+          "rateLimited": 19,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "visits",
+      "concurrency": 5,
+      "elapsedSeconds": 3.5,
+      "attempts": 31,
+      "success": 31,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 57.95,
+        "p90Ms": 102.41,
+        "p95Ms": 143.96,
+        "p99Ms": 192.01,
+        "maxMs": 192.01
+      },
+      "successfulAttempts": {
+        "p50Ms": 57.95,
+        "p90Ms": 102.41,
+        "p95Ms": 143.96,
+        "p99Ms": 192,
+        "maxMs": 192
+      },
+      "attemptsPerSecond": 8.86,
+      "errorRate": 0,
+      "decodedSuccessBytes": 254448,
+      "byOperation": {
+        "visits": {
+          "success": 31,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "visits",
+      "concurrency": 10,
+      "elapsedSeconds": 3.42,
+      "attempts": 55,
+      "success": 55,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 88.64,
+        "p90Ms": 529.44,
+        "p95Ms": 542.96,
+        "p99Ms": 626.45,
+        "maxMs": 626.45
+      },
+      "successfulAttempts": {
+        "p50Ms": 88.64,
+        "p90Ms": 529.44,
+        "p95Ms": 542.96,
+        "p99Ms": 626.45,
+        "maxMs": 626.45
+      },
+      "attemptsPerSecond": 16.08,
+      "errorRate": 0,
+      "decodedSuccessBytes": 451440,
+      "byOperation": {
+        "visits": {
+          "success": 55,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "chart",
+      "concurrency": 5,
+      "elapsedSeconds": 3.4,
+      "attempts": 30,
+      "success": 30,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 86.26,
+        "p90Ms": 141.56,
+        "p95Ms": 155.23,
+        "p99Ms": 179.95,
+        "maxMs": 179.95
+      },
+      "successfulAttempts": {
+        "p50Ms": 86.26,
+        "p90Ms": 141.56,
+        "p95Ms": 155.23,
+        "p99Ms": 179.94,
+        "maxMs": 179.94
+      },
+      "attemptsPerSecond": 8.83,
+      "errorRate": 0,
+      "decodedSuccessBytes": 27750,
+      "byOperation": {
+        "chart": {
+          "success": 30,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "chart",
+      "concurrency": 10,
+      "elapsedSeconds": 3.46,
+      "attempts": 60,
+      "success": 60,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 155.91,
+        "p90Ms": 216.29,
+        "p95Ms": 239.15,
+        "p99Ms": 320.11,
+        "maxMs": 320.11
+      },
+      "successfulAttempts": {
+        "p50Ms": 155.9,
+        "p90Ms": 216.28,
+        "p95Ms": 239.15,
+        "p99Ms": 320.11,
+        "maxMs": 320.11
+      },
+      "attemptsPerSecond": 17.35,
+      "errorRate": 0,
+      "decodedSuccessBytes": 55500,
+      "byOperation": {
+        "chart": {
+          "success": 60,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "laboratory",
+      "concurrency": 5,
+      "elapsedSeconds": 3.4,
+      "attempts": 30,
+      "success": 30,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 8.45,
+        "p90Ms": 24.5,
+        "p95Ms": 56.14,
+        "p99Ms": 89.96,
+        "maxMs": 89.96
+      },
+      "successfulAttempts": {
+        "p50Ms": 8.45,
+        "p90Ms": 24.5,
+        "p95Ms": 56.13,
+        "p99Ms": 89.96,
+        "maxMs": 89.96
+      },
+      "attemptsPerSecond": 8.83,
+      "errorRate": 0,
+      "decodedSuccessBytes": 60,
+      "byOperation": {
+        "laboratory": {
+          "success": 30,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "laboratory",
+      "concurrency": 10,
+      "elapsedSeconds": 3.45,
+      "attempts": 60,
+      "success": 49,
+      "rateLimited": 11,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 9.03,
+        "p90Ms": 13.7,
+        "p95Ms": 15.84,
+        "p99Ms": 37.9,
+        "maxMs": 37.9
+      },
+      "successfulAttempts": {
+        "p50Ms": 9.6,
+        "p90Ms": 14.33,
+        "p95Ms": 16.73,
+        "p99Ms": 37.9,
+        "maxMs": 37.9
+      },
+      "attemptsPerSecond": 17.4,
+      "errorRate": 0,
+      "decodedSuccessBytes": 98,
+      "byOperation": {
+        "laboratory": {
+          "success": 49,
+          "rateLimited": 11,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "beds",
+      "concurrency": 5,
+      "elapsedSeconds": 3.4,
+      "attempts": 30,
+      "success": 30,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 8.1,
+        "p90Ms": 11.92,
+        "p95Ms": 19.1,
+        "p99Ms": 28.34,
+        "maxMs": 28.34
+      },
+      "successfulAttempts": {
+        "p50Ms": 8.1,
+        "p90Ms": 11.92,
+        "p95Ms": 19.1,
+        "p99Ms": 28.34,
+        "maxMs": 28.34
+      },
+      "attemptsPerSecond": 8.83,
+      "errorRate": 0,
+      "decodedSuccessBytes": 60,
+      "byOperation": {
+        "beds": {
+          "success": 30,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "beds",
+      "concurrency": 10,
+      "elapsedSeconds": 3.5,
+      "attempts": 61,
+      "success": 59,
+      "rateLimited": 2,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 6.55,
+        "p90Ms": 7.91,
+        "p95Ms": 8.29,
+        "p99Ms": 12.35,
+        "maxMs": 12.35
+      },
+      "successfulAttempts": {
+        "p50Ms": 6.56,
+        "p90Ms": 7.95,
+        "p95Ms": 8.6,
+        "p99Ms": 12.35,
+        "maxMs": 12.35
+      },
+      "attemptsPerSecond": 17.43,
+      "errorRate": 0,
+      "decodedSuccessBytes": 118,
+      "byOperation": {
+        "beds": {
+          "success": 59,
+          "rateLimited": 2,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "financial",
+      "concurrency": 5,
+      "elapsedSeconds": 3.5,
+      "attempts": 31,
+      "success": 31,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 57.73,
+        "p90Ms": 74.26,
+        "p95Ms": 100.25,
+        "p99Ms": 139.26,
+        "maxMs": 139.26
+      },
+      "successfulAttempts": {
+        "p50Ms": 57.73,
+        "p90Ms": 74.26,
+        "p95Ms": 100.25,
+        "p99Ms": 139.26,
+        "maxMs": 139.26
+      },
+      "attemptsPerSecond": 8.86,
+      "errorRate": 0,
+      "decodedSuccessBytes": 2333742,
+      "byOperation": {
+        "financial": {
+          "success": 31,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "financial",
+      "concurrency": 10,
+      "elapsedSeconds": 3.45,
+      "attempts": 60,
+      "success": 60,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 58.57,
+        "p90Ms": 73.82,
+        "p95Ms": 81.77,
+        "p99Ms": 85.24,
+        "maxMs": 85.24
+      },
+      "successfulAttempts": {
+        "p50Ms": 58.57,
+        "p90Ms": 73.81,
+        "p95Ms": 81.76,
+        "p99Ms": 85.24,
+        "maxMs": 85.24
+      },
+      "attemptsPerSecond": 17.41,
+      "errorRate": 0,
+      "decodedSuccessBytes": 4516920,
+      "byOperation": {
+        "financial": {
+          "success": 60,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "flow",
+      "concurrency": 5,
+      "elapsedSeconds": 3.27,
+      "attempts": 12,
+      "success": 12,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 1408.96,
+        "p90Ms": 1529.44,
+        "p95Ms": 1610.51,
+        "p99Ms": 1610.51,
+        "maxMs": 1610.51
+      },
+      "successfulAttempts": {
+        "p50Ms": 1408.95,
+        "p90Ms": 1529.44,
+        "p95Ms": 1610.5,
+        "p99Ms": 1610.5,
+        "maxMs": 1610.5
+      },
+      "attemptsPerSecond": 3.67,
+      "errorRate": 0,
+      "decodedSuccessBytes": 16203024,
+      "byOperation": {
+        "flow": {
+          "success": 12,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "flow",
+      "concurrency": 10,
+      "elapsedSeconds": 5.65,
+      "attempts": 12,
+      "success": 12,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 3402.05,
+        "p90Ms": 3971.05,
+        "p95Ms": 4127.28,
+        "p99Ms": 4127.28,
+        "maxMs": 4127.28
+      },
+      "successfulAttempts": {
+        "p50Ms": 3402.04,
+        "p90Ms": 3971.05,
+        "p95Ms": 4127.28,
+        "p99Ms": 4127.28,
+        "maxMs": 4127.28
+      },
+      "attemptsPerSecond": 2.12,
+      "errorRate": 0,
+      "decodedSuccessBytes": 16203024,
+      "byOperation": {
+        "flow": {
+          "success": 12,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "audit",
+      "concurrency": 5,
+      "elapsedSeconds": 3.4,
+      "attempts": 30,
+      "success": 30,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 41.31,
+        "p90Ms": 107.53,
+        "p95Ms": 219.33,
+        "p99Ms": 256.56,
+        "maxMs": 256.56
+      },
+      "successfulAttempts": {
+        "p50Ms": 41.3,
+        "p90Ms": 107.52,
+        "p95Ms": 219.33,
+        "p99Ms": 256.56,
+        "maxMs": 256.56
+      },
+      "attemptsPerSecond": 8.81,
+      "errorRate": 0,
+      "decodedSuccessBytes": 736890,
+      "byOperation": {
+        "audit": {
+          "success": 30,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "scenario": "audit",
+      "concurrency": 10,
+      "elapsedSeconds": 3.45,
+      "attempts": 60,
+      "success": 60,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 29.27,
+        "p90Ms": 39.94,
+        "p95Ms": 51.22,
+        "p99Ms": 75.55,
+        "maxMs": 75.55
+      },
+      "successfulAttempts": {
+        "p50Ms": 29.27,
+        "p90Ms": 39.94,
+        "p95Ms": 51.21,
+        "p99Ms": 75.55,
+        "maxMs": 75.55
+      },
+      "attemptsPerSecond": 17.39,
+      "errorRate": 0,
+      "decodedSuccessBytes": 1473780,
+      "byOperation": {
+        "audit": {
+          "success": 60,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    }
+  ],
+  "unexpectedErrorsFromEarlierRun": [
+    {
+      "scenario": "flow",
+      "concurrency": 10,
+      "elapsedSeconds": 6.7,
+      "attempts": 12,
+      "success": 4,
+      "rateLimited": 0,
+      "errors": 8,
+      "allAttempts": {
+        "p50Ms": 5004.1,
+        "p90Ms": 5026.49,
+        "p95Ms": 5038.4,
+        "p99Ms": 5038.4,
+        "maxMs": 5038.4
+      },
+      "successfulAttempts": {
+        "p50Ms": 2829.88,
+        "p90Ms": 4972.7,
+        "p95Ms": 4972.7,
+        "p99Ms": 4972.7,
+        "maxMs": 4972.7
+      },
+      "attemptsPerSecond": 1.79,
+      "errorRate": 0.6666666666666666,
+      "decodedSuccessBytes": 5401008,
+      "byOperation": {
+        "flow": {
+          "success": 4,
+          "rateLimited": 0,
+          "errors": 8
+        }
+      }
+    }
+  ],
+  "warmupFailures": {
+    "search": 429,
+    "pharmacy": 429
+  },
+  "separatePacedSmallSmoke": {
+    "fixture": {
+      "databaseBytes": 21085207,
+      "migrations": 33,
+      "patients": 1000,
+      "visits": 5000,
+      "careEntries": 2500,
+      "prescriptions": 1667,
+      "invoices": 2500,
+      "payments": 1250,
+      "auditEvents": 10000
+    },
+    "conditions": {
+      "dataset": {
+        "patients": 1000,
+        "visits": 5000,
+        "auditEvents": 10000,
+        "stockItems": 250
+      },
+      "node": "v24.19.0",
+      "cpuCount": 8,
+      "memoryBytes": 16382234624,
+      "postgres": "PostgreSQL 16.16 (Debian 16.16-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+      "maxConnections": "40",
+      "sharedBuffers": "64MB",
+      "measuredLayer": "service and PostgreSQL including JSON serialization"
+    },
+    "http": {
+      "scenario": "clinic-read-mix",
+      "concurrency": 5,
+      "elapsedSeconds": 124.01,
+      "attempts": 120,
+      "success": 120,
+      "rateLimited": 0,
+      "errors": 0,
+      "allAttempts": {
+        "p50Ms": 46.74,
+        "p90Ms": 485.1,
+        "p95Ms": 833.44,
+        "p99Ms": 1352.1,
+        "maxMs": 1408.02
+      },
+      "successfulAttempts": {
+        "p50Ms": 46.74,
+        "p90Ms": 485.1,
+        "p95Ms": 833.44,
+        "p99Ms": 1352.1,
+        "maxMs": 1408.01
+      },
+      "attemptsPerSecond": 0.97,
+      "errorRate": 0,
+      "decodedSuccessBytes": 14431912,
+      "byOperation": {
+        "directory": {
+          "success": 21,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "visits": {
+          "success": 12,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "chart": {
+          "success": 12,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "laboratory": {
+          "success": 12,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "pharmacy": {
+          "success": 12,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "search": {
+          "success": 11,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "beds": {
+          "success": 10,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "audit": {
+          "success": 10,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "financial": {
+          "success": 10,
+          "rateLimited": 0,
+          "errors": 0
+        },
+        "flow": {
+          "success": 10,
+          "rateLimited": 0,
+          "errors": 0
+        }
+      }
+    }
+  }
+}

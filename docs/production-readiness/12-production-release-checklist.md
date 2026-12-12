@@ -23,3 +23,7 @@ A check is complete only when the named owner has recorded dated evidence for th
 
 
 Review the [Phase 13 verification register](../implementation/phase-13-monitoring-backups-and-reliability/21-verification-report.md) against the intended release and infrastructure. Confirm host startup preserves deployed image identities, protected monitoring and backup storage are provisioned, and provider reconciliation and standby procedures have named owners.
+
+## Phase 14 acceptance evidence
+
+Use the [current verification register](../implementation/phase-14-comprehensive-verification/27-final-verification-register.md) and [staging preparation checklist](../implementation/phase-14-comprehensive-verification/25-staging-acceptance-checklist.md). Promotion requires security assessment of exact candidate digests, authenticated provenance and the existing operational gates.

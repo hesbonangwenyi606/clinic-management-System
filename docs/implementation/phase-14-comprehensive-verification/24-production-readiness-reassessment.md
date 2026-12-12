@@ -1,0 +1,21 @@
+# Production-readiness reassessment
+
+The [original audit](../../production-readiness/00-executive-summary.md) scored **42.16 / 100** and returned **NOT_PRODUCTION_READY**. The original register lists 6 P0, 18 P1, 8 P2 and 1 P3 findings. This reassessment uses the same category weights and anchors. Zero denotes absent or unverified foundations, 50 substantial implementation with major release gaps, and 100 implemented controls with representative witnessed verification. Scores are engineering judgment. Open release and acceptance gates take precedence over the numeric score.
+
+| Category                         |  Weight |     Original score |      Current score | Contribution | Basis                                                    | Remaining gate                                               |
+| -------------------------------- | ------: | -----------------: | -----------------: | -----------: | -------------------------------------------------------- | ------------------------------------------------------------ |
+| Authentication and authorization |      15 |                 40 |                 85 |        12.75 | Live role, field and session assertions                  | Complete edge and token-purpose matrix                       |
+| Application security             |      10 |                 42 |                 61 |         6.10 | Defensive controls and compatible dependency remediation | Final container disposition and defensive verification gaps  |
+| Database integrity               |      12 |                 58 |                 80 |         9.60 | 33 migrations and synthetic race/integrity checks        | Candidate runtime identity and recovery verification         |
+| Healthcare workflow integrity    |      12 |                 44 |                 76 |         9.12 | Clinical journey and concurrency evidence                | Clinical-owner procedures and remaining exception journeys   |
+| Frontend architecture            |       5 |                 64 |                 70 |         3.50 | Production builds and browser workflows                  | Manual accessibility, responsive and cross-browser gaps      |
+| Backend architecture             |       6 |                 62 |                 82 |         4.92 | Domain services, audited transactions and shared policy  | Runtime sizing and parallel-worker limits                    |
+| Infrastructure and deployment    |      10 |                 32 |                 63 |         6.30 | Isolated local deployment, TLS and recovery mechanics    | Final candidate and approved hosting                         |
+| CI/CD                            |       5 |                 48 |                 55 |         2.75 | Pinned CI, manifests and staged verification gates       | Failed exact-SHA workflows and authenticated promotion       |
+| Performance and scalability      |       5 |                 35 |                 45 |         2.25 | Measured medium fixture and bounded mixed reads          | Missed patient-flow objective and absent sustained capacity  |
+| Testing and quality assurance    |       7 |                 43 |                 70 |         4.90 | Broad automated regression and disposable fixtures       | Core browser, capacity and final-image evidence not complete |
+| Monitoring and disaster recovery |       7 |                 22 |                 73 |         5.11 | Private monitoring and signed recovery tooling           | Representative restore and approved offsite service          |
+| Privacy and data governance      |       6 |                 15 |                 43 |         2.58 | Scoped export, protected auditing and privacy workflows  | DPIA, retention and authorization to process real data       |
+| **Total**                        | **100** | **42.16 weighted** | **69.88 weighted** |    **69.88** |                                                          |                                                              |
+
+Production remains unauthorized. Restricted synthetic staging preparation can proceed. Deployment remains gated by final candidate security and authenticated release acceptance. See the [defect reconciliation](23-original-defect-register-reconciliation.md) and [staging checklist](25-staging-acceptance-checklist.md).

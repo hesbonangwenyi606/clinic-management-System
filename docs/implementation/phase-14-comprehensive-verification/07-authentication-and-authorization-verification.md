@@ -1,0 +1,7 @@
+# Authentication and authorization verification
+
+The earlier Phase 14 disposable run recorded 29 standard and 29 full integration passes, 276 live permission assertions and a passing two-instance Redis exercise. The [register](27-final-verification-register.md) tracks which revision and fixture each run represents. The live total includes 194 base checks, 55 confidentiality checks and 27 audit/privacy checks. The verifier checked role changes against existing sessions and validated rejected mutations against fixture state.
+
+`apps/api/test/auth-email.integration.cjs` covers enrollment, temporary passwords, session expiry and renewal, trusted origin, recovery and throttling. `apps/api/scripts/verify-distributed-limits.cjs` checks normalized account throttling across two API instances and counter expiry. `packages/access/access.test.cjs` and declaration tests cover shared exports and policy parity. `apps/api/src/auth` and route-level permission metadata enforce the API boundary. Frontend menu grants control visibility.
+
+The configured roles are SUPER_ADMIN, CLINIC_ADMIN, RECEPTIONIST, CLINICIAN_1, CLINICIAN_2, CLINICIAN_3, ATTENDANT, LAB_TECHNICIAN, PHARMACIST, RECOVERY_NURSE, CATERING_STAFF, CASHIER, ACCOUNTANT, PROCUREMENT_OFFICER and PATIENT. Existing checks are sampled by role and scenario. The complete role-combination matrix, monitoring calls during idle sessions and all browser account-switching permutations remain open.
