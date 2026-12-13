@@ -8,7 +8,7 @@
 
 ## A. Executive summary
 
-Local application regression, authorization, signed recovery rehearsal and representative read probes produced reproducible evidence. A scoped dependency override cleared the recorded high-severity production dependency advisory, and a local workflow change addresses the Ubuntu PostgreSQL client installation failure. Candidate image security disposition, sustained workload acceptance, complete accessibility and recovery under representative traffic remain open. The restricted synthetic deployment gate remains closed.
+Phase 14A verified successful validation and source security on `9fc1760`, reduced migration findings, corrected shared contrast defects and measured the optimized patient-flow path under synthetic traffic. The [local candidate](33-final-release-candidate-verification.md) includes additional uncommitted changes. Candidate image security disposition, sustained workload acceptance, complete accessibility and recovery under representative traffic remain open. The restricted synthetic deployment gate remains closed.
 
 ## B. Starting state
 
@@ -16,7 +16,7 @@ The starting branch was `charles-dev-changes` at `2b1e3977b05f941d758f6ef5235424
 
 ## C. Security remediation
 
-The scoped override replaces DeepmergeTS 7.1.5 with 8.0.0 only below Prisma configuration 6.19.3. Prisma stayed on the pinned maintenance release. The production dependency audit recorded zero advisories after the change and the all-dependencies audit still recorded five moderate advisories. Image vulnerability findings and attestations govern candidate release eligibility. Defensive checks and the fixture correction preserved the original assertions. [Dependencies](03-dependency-security-remediation.md), [images](04-container-security-remediation.md), [application security](06-application-security-assessment.md)
+The scoped override replaces DeepmergeTS 7.1.5 with 8.0.0 only below Prisma configuration 6.19.3. Prisma stayed on the pinned maintenance release. Follow-up Nest CLI and TypeScript ESLint overrides cleared the remaining moderate advisories. The Phase 14A full pnpm audit found zero advisories. Migration no longer installs the PostgreSQL client. The [new image register](29-final-container-security-disposition.md) records 27 remaining high or critical occurrences across six IDs, down from 87 across 21 IDs. Image vulnerability findings and attestations govern candidate release eligibility. Defensive checks and the fixture correction preserved the original assertions. [Dependencies](03-dependency-security-remediation.md), [images](04-container-security-remediation.md), [application security](06-application-security-assessment.md)
 
 ## D. Application verification
 
@@ -24,19 +24,19 @@ The baseline local suites passed 29 standard and 29 full integration assertions,
 
 ## E. Frontend verification
 
-Compiled-host Chromium passed the 50 established milestones. Axe and viewport profiling found actionable contrast and focus concerns. The browser, accessibility and lab-performance reports distinguish baseline measurements from targeted reruns and remaining manual work. [Browser](13-frontend-and-browser-verification.md), [accessibility](14-accessibility-and-responsive-verification.md), [frontend performance](15-frontend-performance.md)
+Compiled-host Chromium passed the 50 established milestones. The [Phase 14A accessibility follow-up](30-accessibility-remediation-closeout.md) addresses measured contrast, keyboard focus and theme-specific issues. The final HTTPS run passed 50 browser and four edge milestones, with zero violations across 44 axe scans. Specialist review remains open. The browser, accessibility and lab-performance reports distinguish baseline measurements from targeted reruns and remaining manual work. [Browser](13-frontend-and-browser-verification.md), [accessibility](14-accessibility-and-responsive-verification.md), [frontend performance](15-frontend-performance.md)
 
 ## F. Performance testing
 
-The medium fixture contained 10,000 patients, 50,000 visits and 100,000 audit records in a 117,308,439-byte database. Three-second HTTP scheduling windows at concurrency 5 and 10 measured direct loopback reads. All 81 mixed attempts and 90 audit attempts succeeded in the latest medium run. Patient flow reached 4.13 seconds p95 at 10 clients. Search and pharmacy warmup throttling left gaps. An earlier flow sample recorded eight unexpected errors. [Harness and datasets](16-load-testing-architecture-and-datasets.md), [results](17-performance-and-capacity-results.md)
+The medium fixture contained 10,000 patients, 50,000 visits and 100,000 audit records in a 117,308,439-byte database. Three-second HTTP scheduling windows at concurrency 5 and 10 measured direct loopback reads. All 81 mixed attempts and 90 audit attempts succeeded in the latest medium run. The initial burst reached 4.13 seconds p95 at 10 clients. Later matched paced probes improved from 1,034 to 223 ms at ten clients. [Patient-flow remediation](31-patient-flow-performance-remediation.md) separates the two experiments. Search and pharmacy warmup throttling left gaps. An earlier flow sample recorded eight unexpected errors. [Harness and datasets](16-load-testing-architecture-and-datasets.md), [results](17-performance-and-capacity-results.md)
 
 ## G. Database performance
 
-The existing arrival index and bounded report checks remain in place. One API and one worker budget up to 12 Prisma connections plus monitoring, backup, migration, and reserved recovery headroom. Short service samples peaked at six to seven observed connections for the cited runs. More measurement is needed to separate query, hydration, serialization and concurrent execution costs. [Database and jobs](18-database-and-background-job-performance.md)
+The existing arrival index and bounded report checks remain in place. One API and one worker budget up to 12 Prisma connections plus monitoring, backup, migration, and reserved recovery headroom. Short service samples peaked at six to seven observed connections for the cited runs. Warm stage profiling identified relation loading as the largest measured component. Replacing nested hydration with bounded projections preserved the full fixture signature. [Database and jobs](18-database-and-background-job-performance.md)
 
 ## H. Background jobs
 
-Integration and the established recovery tooling exercise durable reconciliation and encrypted outbox handling with simulated providers. Redis coordination passed its two-instance checks. Sustained throughput, age of oldest pending work and queue depth under representative traffic remain unmeasured. [Background jobs and limits](18-database-and-background-job-performance.md)
+Integration and the established recovery tooling exercise durable reconciliation and encrypted outbox handling with simulated providers. Redis coordination passed its two-instance checks. The [role-based benchmark](32-mixed-workload-and-capacity-verification.md) sustained ten users for 30 minutes without unexpected errors or throttling. All 15 simulated payments and 15 captured emails passed checks. Both higher levels reached shared network limits. Worker restart preserved one local posting. Target environment acceptance remains open. [Background jobs and limits](18-database-and-background-job-performance.md)
 
 ## I. Reliability
 
@@ -44,7 +44,7 @@ Concurrency tests cover protected PostgreSQL invariants. Local release-mechanics
 
 ## J. Backup and restore
 
-The small signed encrypted rehearsal passed 27 milestones. Its 74.3-second full runtime includes synthetic setup and validation, with about four seconds for backup plus fixture transfer. Medium data under application load, offsite service characteristics and production recovery objectives remain unverified. [Backup capacity](20-backup-and-restore-capacity.md)
+The small signed encrypted rehearsal passed 27 milestones. Its 74.3-second full runtime includes synthetic setup and validation, with about four seconds for backup plus fixture transfer. A separate medium Silo rerun passed 27/27 with five read-only clients, seven seconds for backup and transfer and 52 seconds through application validation. Phase 14A reverified the changed grants with the fixed encrypted rehearsal. Mixed writes on the recovery database, actual offsite service and witnessed recovery objectives remain open. [Backup capacity](20-backup-and-restore-capacity.md)
 
 ## K. Server sizing
 
@@ -60,7 +60,7 @@ All 33 original issues are mapped to present source, evidence, owner, status and
 
 ## N. Readiness reassessment
 
-The original weighted score of 42.16/100 rises to 69.88/100 using the same category weights and anchors. Production and candidate release gates override this engineering judgment. [Scoring](24-production-readiness-reassessment.md)
+The original weighted score of 42.16/100 rises to 70.13/100 using the same category weights and anchors. Production and candidate release gates override this engineering judgment. [Scoring](24-production-readiness-reassessment.md)
 
 ## O. Independent review
 
@@ -72,7 +72,7 @@ The [verification register](27-final-verification-register.md) lists observed ru
 
 ## Q. Remaining blockers
 
-- Engineering requires complete final-image and frontend evidence, representative sustained performance and recovery under load.
+- Engineering requires specialist accessibility review, sustained target capacity and representative recovery under mixed load.
 - Release requires candidate image security disposition, hosted verification and authenticated immutable publication, promotion and rollback.
 - Staging requires approved infrastructure, private access, TLS, offsite backup, notification ownership and witnessed deployment and reboot.
 - Clinical production requires clinical, financial, privacy, regulatory and organizational acceptance before processing real data.
@@ -83,8 +83,8 @@ The [staging checklist](25-staging-acceptance-checklist.md) records infrastructu
 
 ## S. Git handoff
 
-The [Git handoff](28-git-handoff.md) records the exact unstaged path list and reviewable staging and commit commands. No commit, push or deployment was performed.
+Use the [Phase 14A handoff](34-phase-14a-closeout-and-git-handoff.md) for the current file inventory and proposed commands. The [original handoff](28-git-handoff.md) is historical. No commit, push or deployment was performed.
 
 ## T. Verdict basis
 
-Phase 12 remains partially complete because authenticated release validation and candidate clearance are outstanding. Phase 14 remains partially complete because core local evidence, including sustainable workload verification, representative recovery under load and complete browser accessibility and final-image regression, does not yet meet the completion criteria. Staging preparation can proceed while deployment remains gated.
+Phase 12 remains partially complete because authenticated release validation and candidate clearance are outstanding. Phase 14 remains partially complete because core local evidence, including sustainable workload verification, representative recovery under load, specialist accessibility and signed-artifact verification, does not yet meet the completion criteria. Staging preparation can proceed while deployment remains gated.

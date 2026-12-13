@@ -21,3 +21,7 @@ Phase 15 starts only with infrastructure-owner and release-owner authorization. 
 6. Exercise approved rollback or restore under the applicable schema-compatibility policy. Verify release state, preserved volumes and migration, clinical, financial, privacy and audit invariants. Record operators, measurements, evidence and outstanding risks.
 
 Clinical, financial, healthcare privacy, retention and organizational acceptance remain separate from synthetic staging authorization. Phase 15 requires recorded approvals before any authorization to process real patient data.
+
+## Phase 14A handoff limits
+
+The [local candidate](33-final-release-candidate-verification.md) has no release authorization. Require new hosted runs after the engineering changes are committed. Reconcile the [remaining package findings](29-final-container-security-disposition.md) against the exact artifacts. Retain mandatory scanner, provenance and signature checks. Complete [specialist review](30-accessibility-remediation-closeout.md) and agree on actual role counts, report cadence and network sharing before using the [capacity scenarios](32-mixed-workload-and-capacity-verification.md). Verify approved offsite custody, mixed-load restore, notification recipients, reboot, authenticated promotion and rollback separately. No Phase 15 infrastructure was provisioned.

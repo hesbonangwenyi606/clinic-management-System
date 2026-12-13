@@ -55,7 +55,7 @@ The checked-in HTTPS launcher reproduced 50 browser milestones and all four edge
 
 ## Phase 14 follow-up
 
-Authenticated CI verification of the Phase 14 starting revision found failures in dependency audit and PostgreSQL client setup for encrypted recovery. The local pinned Ubuntu runner and dependency override remain worktree changes pending hosted proof. The authenticated publication and promotion chain remains open. See the [Phase 14 release assessment](../phase-14-comprehensive-verification/05-supply-chain-and-release-verification.md).
+Authenticated CI verification of the Phase 14 starting revision found failures in dependency audit and PostgreSQL client setup for encrypted recovery. The [follow-up hosted runs](../phase-14-comprehensive-verification/27-final-verification-register.md#hosted-verification) passed all nine validation and both security jobs at `9fc1760`. The [Phase 14A local verification](../phase-14-comprehensive-verification/33-final-release-candidate-verification.md) adds 24 release tests and restricted SQL checks on revised local images. The uncommitted delta requires its own hosted proof. The authenticated publication and promotion chain remains open. See the [Phase 14 release assessment](../phase-14-comprehensive-verification/05-supply-chain-and-release-verification.md).
 
 ## Phase 14 follow-up
 

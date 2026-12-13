@@ -27,3 +27,5 @@ Review the [Phase 13 verification register](../implementation/phase-13-monitorin
 ## Phase 14 acceptance evidence
 
 Use the [current verification register](../implementation/phase-14-comprehensive-verification/27-final-verification-register.md) and [staging preparation checklist](../implementation/phase-14-comprehensive-verification/25-staging-acceptance-checklist.md). Promotion requires security assessment of exact candidate digests, authenticated provenance and the existing operational gates.
+
+Phase 14A leaves every owner gate open. Match [security dispositions](../implementation/phase-14-comprehensive-verification/29-final-container-security-disposition.md) to the final artifact digests, verify hosted results for the actual release commit, and witness [capacity and recovery](../implementation/phase-14-comprehensive-verification/32-mixed-workload-and-capacity-verification.md) with monitoring enabled. Record separate accessibility, clinical, finance and privacy acceptance. Local rehearsal cannot substitute for attestation verification or signed rollback evidence.
