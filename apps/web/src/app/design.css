@@ -66,3 +66,49 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+:where(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+:is(button, input, select, textarea, summary, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--clinic-ring);
+  outline-offset: 2px;
+}
+
+/* Keep secondary text readable on workspace, panel and table surfaces. */
+td small,
+.reference-queue td small,
+.record-table th,
+.workspace .table-wrap th,
+.empty,
+.report-period,
+footer {
+  color: var(--muted);
+}
+
+.status.waiting,
+.status.registered {
+  color: #935c00;
+}
+.status.completed,
+.status.discharged {
+  color: #107859;
+}
+
+/* Preserve contrast across the full gradient, including the lighter end. */
+.wide-button,
+.form-stack button {
+  background: linear-gradient(110deg, #1764d5, #176fbf);
+}
+.login-card .form-stack .login-submit {
+  background: linear-gradient(165deg, #7532e3, #2b0bb3 51%, #580bdb);
+}
+.login-card .form-stack .login-submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.consultation-fee-dialog .collect-info span,
+.consultation-fee-dialog button.wide-button {
+  background: #11824a;
+  border-color: #11824a;
+}
