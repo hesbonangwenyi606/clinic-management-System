@@ -12,7 +12,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, VisitStatus } from '@prisma/client';
 import { assignedRoles, AuthenticatedUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseReportFilters, ReportFilters } from '../reports/report-filters';
@@ -47,11 +47,8 @@ export class OperationalReportsService {
       dateRange.lt.getTime() - dateRange.gte.getTime() > 366 * 86400000
     )
       throw new BadRequestException('Choose a period of at most 366 days.');
-    const where = { arrivedAt: dateRange, status };
-    const orderBy = [
-      { arrivedAt: 'asc' },
-      { id: 'asc' },
-    ] satisfies Prisma.VisitOrderByWithRelationInput[];
+    const scope = Prisma.sql`v."arrivedAt" >= ${dateRange.gte} AND v."arrivedAt" < ${dateRange.lt}
+      ${status ? Prisma.sql`AND v.status = ${status}::"VisitStatus"` : Prisma.empty}`;
     const visits = await this.db.$transaction(
       async (tx) => {
         const [{ visitCount, eventCount }] = await tx.$queryRaw<
@@ -59,9 +56,7 @@ export class OperationalReportsService {
         >(Prisma.sql`
           WITH candidates AS MATERIALIZED (
             SELECT id
-            FROM "Visit"
-            WHERE "arrivedAt" >= ${dateRange.gte} AND "arrivedAt" < ${dateRange.lt}
-            ${status ? Prisma.sql`AND status = ${status}::"VisitStatus"` : Prisma.empty}
+            FROM "Visit" v WHERE ${scope}
             ORDER BY "arrivedAt", id
             LIMIT ${maxFlowVisits + 1}
           ), sizes AS (
@@ -90,41 +85,59 @@ export class OperationalReportsService {
           throw new BadRequestException(
             'More than 50,000 visit events match. Choose a shorter period.',
           );
-        return tx.visit.findMany({
-          where,
-          orderBy,
-          select: {
-            id: true,
-            visitNumber: true,
-            arrivedAt: true,
-            status: true,
-            patient: {
-              select: {
-                id: true,
-                patientNumber: true,
-                firstName: true,
-                lastName: true,
-              },
+        // Load each collection once, avoiding both relation expansion and a
+        // workflow × care cross product. All reads use the preflight snapshot.
+        type Name = { firstName: string; lastName: string };
+        type Event = {
+          toStatus: VisitStatus;
+          changedAt: Date;
+          changedBy: Name;
+        };
+        type Entry = { department: string; createdAt: Date; author: Name };
+        const rows = await tx.$queryRaw<
+          {
+            id: string;
+            visitNumber: string;
+            arrivedAt: Date;
+            status: VisitStatus;
+            patient: Name & { id: string; patientNumber: string };
+            createdBy: Name;
+          }[]
+        >`
+          SELECT v.id, v."visitNumber", v."arrivedAt", v.status,
+            json_build_object('id',p.id,'patientNumber',p."patientNumber",
+              'firstName',p."firstName",'lastName',p."lastName") AS patient,
+            json_build_object('firstName',u."firstName",'lastName',u."lastName") AS "createdBy"
+          FROM "Visit" v JOIN "Patient" p ON p.id=v."patientId"
+          JOIN "User" u ON u.id=v."createdById"
+          WHERE ${scope} ORDER BY v."arrivedAt", v.id`;
+        const byId = new Map(
+          rows.map((row) => [
+            row.id,
+            {
+              ...row,
+              workflowEvents: [] as Event[],
+              careEntries: [] as Entry[],
             },
-            createdBy: { select: { firstName: true, lastName: true } },
-            workflowEvents: {
-              orderBy: { changedAt: 'asc' },
-              select: {
-                toStatus: true,
-                changedAt: true,
-                changedBy: { select: { firstName: true, lastName: true } },
-              },
-            },
-            careEntries: {
-              orderBy: { createdAt: 'asc' },
-              select: {
-                department: true,
-                createdAt: true,
-                author: { select: { firstName: true, lastName: true } },
-              },
-            },
-          },
-        });
+          ]),
+        );
+        if (!byId.size) return [];
+        const ids = rows.map((row) => row.id);
+        const events = await tx.$queryRaw<(Event & { visitId: string })[]>`
+          SELECT e."visitId", e."toStatus", e."changedAt",
+            json_build_object('firstName',u."firstName",'lastName',u."lastName") AS "changedBy"
+          FROM "WorkflowEvent" e JOIN "User" u ON u.id=e."changedById"
+          WHERE e."visitId" = ANY(${ids}::uuid[]) ORDER BY e."changedAt", e.id`;
+        for (const { visitId, ...event } of events)
+          byId.get(visitId)!.workflowEvents.push(event);
+        const entries = await tx.$queryRaw<(Entry & { visitId: string })[]>`
+          SELECT c."visitId", c.department, c."createdAt",
+            json_build_object('firstName',u."firstName",'lastName',u."lastName") AS author
+          FROM "CareEntry" c JOIN "User" u ON u.id=c."recordedBy"
+          WHERE c."visitId" = ANY(${ids}::uuid[]) ORDER BY c."createdAt", c.id`;
+        for (const { visitId, ...entry } of entries)
+          byId.get(visitId)!.careEntries.push(entry);
+        return [...byId.values()];
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

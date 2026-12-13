@@ -5,7 +5,16 @@ umask 077
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root"
 if [[ ${_CMS_PERF_CLEAN:-} != true ]]; then
+  if [[ ${2:-} == mixed ]]; then
+    : "${CMS_BENCH_HTTP_STAGES:=5}" "${CMS_BENCH_SECONDS:=120}"
+    [[ "$CMS_BENCH_HTTP_STAGES" =~ ^(5|10|25|50)$ && "$CMS_BENCH_SECONDS" =~ ^[1-9][0-9]{1,3}$ ]] &&
+      (( CMS_BENCH_SECONDS >= 30 && CMS_BENCH_SECONDS <= 1800 )) || {
+        echo "Mixed requires one staff count (5, 10, 25 or 50) and 30 to 1800 seconds." >&2
+        exit 2
+      }
+  fi
   exec env -i PATH="$PATH" _CMS_PERF_CLEAN=true \
+    CMS_BENCH_RESTART="${CMS_BENCH_RESTART:-false}" \
     CMS_BENCH_HTTP_STAGES="${CMS_BENCH_HTTP_STAGES:-5,10}" \
     CMS_BENCH_SECONDS="${CMS_BENCH_SECONDS:-3}" \
     CMS_BENCH_HTTP_PERIOD_MS="${CMS_BENCH_HTTP_PERIOD_MS:-500}" \
@@ -19,7 +28,7 @@ esac
 scenarios=(clinic-read-mix directory search visits chart laboratory pharmacy beds financial flow audit)
 if [[ $# -eq 2 ]]; then
   case "$2" in
-    clinic-read-mix|directory|search|visits|chart|laboratory|pharmacy|beds|financial|flow|audit|plans)
+    clinic-read-mix|directory|search|visits|chart|laboratory|pharmacy|beds|financial|flow|audit|plans|mixed)
       scenarios=("$2") ;;
     *) echo 'Unknown synthetic benchmark scenario.' >&2; exit 2 ;;
   esac
@@ -39,9 +48,18 @@ db="cms_perf_${stamp}_test"
 password=$(openssl rand -hex 32)
 pg=
 api=
+worker=
+runner=
+redis=
+mail=
 cleanup() {
   local status=$?
+  if [[ -n "$runner" ]]; then kill "$runner" 2>/dev/null || true; wait "$runner" 2>/dev/null || true; fi
   if [[ -n "$api" ]]; then kill "$api" 2>/dev/null || true; wait "$api" 2>/dev/null || true; fi
+  if [[ -n "$worker" ]]; then kill "$worker" 2>/dev/null || true; wait "$worker" 2>/dev/null || true; fi
+  for fixture in "$redis" "$mail"; do
+    if [[ -n "$fixture" ]]; then docker rm -fv "$fixture" >/dev/null || status=1; fi
+  done
   if [[ -n "$pg" ]]; then
     if ! docker rm -fv "$pg" >/dev/null; then status=1; fi
   fi
@@ -80,8 +98,27 @@ if [[ ${2:-} == plans ]]; then
   query -f infrastructure/performance/report-query-plans.sql
   exit
 fi
-CMS_BENCH_CONCURRENCY=5 CMS_BENCH_SECONDS=5 \
-  pnpm --filter @cms/api exec node --require tsx/cjs scripts/performance/report-benchmark.cjs
+if [[ ${2:-} == mixed ]]; then
+  redis=$(docker run --pull never -d --memory 192m -p 127.0.0.1::6379 \
+    redis:8.4.4-alpine@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b \
+    redis-server --maxmemory-policy noeviction)
+  mail=$(docker run --pull never -d --memory 128m -e MP_DISABLE_VERSION_CHECK=true -p 127.0.0.1::1025 -p 127.0.0.1::8025 \
+    axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d)
+  export CMS_REDIS_URL="redis://$(docker port "$redis" 6379/tcp)" CMS_REDIS_NAMESPACE="perf-$stamp"
+  export CMS_BACKGROUND_JOBS=true CMS_AUTH_EMAIL_OUTBOX_KEY=$(openssl rand -hex 32)
+  export SMTP_HOST=127.0.0.1 SMTP_PORT=$(docker port "$mail" 1025/tcp | cut -d: -f2)
+  export SMTP_FROM=synthetic@example.test APP_PUBLIC_URL=http://localhost:3000
+  export CMS_TEST_INBOX_URL="http://$(docker port "$mail" 8025/tcp)"
+  export CMS_BENCH_DIR="$work"
+  start_benchmark_worker() {
+    (cd apps/api && exec node --require ./scripts/performance/process-probe.cjs dist/worker.js) >>"$work/worker.log" 2>&1 &
+    worker=$!
+  }
+  start_benchmark_worker
+else
+  CMS_BENCH_CONCURRENCY=5 CMS_BENCH_SECONDS=5 \
+    pnpm --filter @cms/api exec node --require tsx/cjs scripts/performance/report-benchmark.cjs
+fi
 
 export JWT_SECRET=$(openssl rand -hex 48)
 export CMS_MFA_KEY=$(openssl rand -hex 32)
@@ -91,6 +128,7 @@ export CMS_WEB_ORIGIN=http://127.0.0.1:3000
 query -c 'UPDATE "User" SET "mfaEnrolledAt"=now() WHERE email='\''performance@example.test'\''' >/dev/null
 port_file="$work/api-port"
 (cd apps/api && exec node - "$port_file" <<'NODE'
+if (process.env.CMS_BENCH_DIR) require('./scripts/performance/process-probe.cjs');
 require('reflect-metadata');
 const { writeFileSync } = require('node:fs');
 const { NestFactory } = require('@nestjs/core');
@@ -111,6 +149,32 @@ for attempt in {1..30}; do
   sleep 1
 done
 export CMS_BENCH_API_ORIGIN="http://127.0.0.1:$(cat "$port_file")"
+if [[ ${2:-} == mixed ]]; then
+  kill -0 "$worker"
+  if [[ $CMS_BENCH_RESTART == true ]]; then
+    (( CMS_BENCH_SECONDS >= 120 ))
+    node apps/api/scripts/performance/mixed.cjs &
+    runner=$!
+    for attempt in {1..60}; do
+      [[ -f $work/ready ]] && break
+      kill -0 "$runner"
+      sleep 1
+    done
+    [[ -f $work/ready ]]
+    kill -TERM "$worker"
+    wait "$worker" || [[ $? == 143 ]]
+    worker=
+    touch "$work/stopped"
+    sleep 12
+    kill -0 "$runner"
+    start_benchmark_worker
+    wait "$runner"
+    runner=
+  else
+    node apps/api/scripts/performance/mixed.cjs
+  fi
+  exit
+fi
 export CMS_BENCH_SESSION_COOKIE=$(cd apps/api && node - <<'NODE'
 const { createHash } = require('node:crypto');
 const { JwtService } = require('@nestjs/jwt');

@@ -13,7 +13,57 @@ assert.equal(process.env.CMS_TEST_DATABASE, 'true');
 assert.match(target.pathname, /_test$/);
 assert.ok(['127.0.0.1', 'localhost'].includes(target.hostname));
 
-const db = new PrismaClient();
+const db = new PrismaClient({ log: [{ emit: 'event', level: 'query' }] });
+// Time one warm request separately so concurrent queries never share a timer.
+async function profileFlow(period) {
+  const stages = { engineQueryMs: 0, queryCount: 0 };
+  let tracing = true;
+  db.$on('query', ({ duration }) => {
+    if (tracing) {
+      stages.engineQueryMs += duration;
+      stages.queryCount++;
+    }
+  });
+  const probe = new OperationalReportsService({
+    $transaction: (callback, options) => {
+      const start = performance.now();
+      return db.$transaction(async (tx) => {
+        const entered = performance.now();
+        stages.checkoutAndBeginMs = entered - start;
+        let loaded;
+        const result = await callback(
+          new Proxy(tx, {
+            get(target, key) {
+              if (key !== '$queryRaw') return target[key];
+              return async (...args) => {
+                const rows = await target.$queryRaw(...args);
+                if (!loaded) {
+                  loaded = performance.now();
+                  stages.preflightMs = loaded - entered;
+                }
+                return rows;
+              };
+            },
+          }),
+        );
+        stages.loadAndHydrateMs = performance.now() - loaded;
+        return result;
+      }, options);
+    },
+  });
+  const result = await probe.patientFlow(actor, period);
+  tracing = false;
+  const before = performance.now();
+  const bytes = Buffer.byteLength(JSON.stringify(result));
+  stages.serializeMs = performance.now() - before;
+  console.log(
+    JSON.stringify({
+      flowProfile: stages,
+      bytes,
+      visits: result.visits.length,
+    }),
+  );
+}
 const reports = new OperationalReportsService(db);
 const actor = {
   sub: createHash('md5').update('actor1').digest('hex'),
@@ -151,6 +201,7 @@ async function main() {
       },
     }),
   );
+  await profileFlow(period);
   await measure('financial report', () => reports.reports(actor, period));
   await measure('patient flow report', () =>
     reports.patientFlow(actor, period),

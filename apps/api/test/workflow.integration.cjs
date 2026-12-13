@@ -62,6 +62,53 @@ test('PostgreSQL patient-to-discharge workflow, rollback and concurrent payments
       },
       user,
     );
+    // Compare every returned field against the original nested projection.
+    const day = new Date(visit.arrivedAt.getTime() + 3 * 3600000)
+      .toISOString()
+      .slice(0, 10);
+    const period = { from: day, to: day, status: 'IN_PROGRESS' };
+    const flow = await ops.patientFlow(user, period);
+    const name = { select: { firstName: true, lastName: true } };
+    const projected = await db.visit.findUniqueOrThrow({
+      where: { id: visit.id },
+      select: {
+        id: true,
+        visitNumber: true,
+        arrivedAt: true,
+        status: true,
+        patient: {
+          select: {
+            id: true,
+            patientNumber: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        createdBy: name,
+        workflowEvents: {
+          orderBy: { changedAt: 'asc' },
+          select: { toStatus: true, changedAt: true, changedBy: name },
+        },
+        careEntries: {
+          orderBy: { createdAt: 'asc' },
+          select: { department: true, createdAt: true, author: name },
+        },
+      },
+    });
+    assert.deepEqual(
+      flow.visits.find((row) => row.id === visit.id),
+      projected,
+    );
+    assert.ok(flow.visits.every((row) => row.status === 'IN_PROGRESS'));
+    assert.ok(
+      !(
+        await ops.patientFlow(user, { ...period, status: 'REGISTERED' })
+      ).visits.some((row) => row.id === visit.id),
+    );
+    await assert.rejects(
+      ops.patientFlow({ ...user, role: 'RECEPTIONIST' }, period),
+      { status: 403 },
+    );
     const lab = await ops.lab(
       { visitId: visit.id, testName: 'Test order' },
       user,
