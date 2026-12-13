@@ -17,6 +17,7 @@ tls=(--silent --show-error --max-time 5 --noproxy '*' --cacert "$CMS_VERIFY_CA_F
 "$compose" exec -T nginx nginx -t -c /tmp/cms-nginx.conf
 curl "${tls[@]}" --fail "$https/" >/dev/null
 curl "${tls[@]}" --fail "$https/api/v1/health/ready" >/dev/null
+[[ $(curl "${tls[@]}" -o /dev/null -w '%{http_code}' "$https/api/v1/health/metrics") == 404 ]]
 [[ $(curl "${tls[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$http/login?probe=1") == "308 $https/login?probe=1" ]]
 [[ $(curl "${tls[@]}" -o /dev/null -w '%{http_code}' -H 'Host: wrong.invalid' "$http/") == 421 ]]
 if curl "${tls[@]}" --resolve "wrong.invalid:${CMS_VERIFY_HTTPS_PORT:-4443}:127.0.0.1" \

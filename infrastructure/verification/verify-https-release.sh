@@ -113,6 +113,10 @@ compose exec -T db sh -ec '
   sh /fixture/postgres/provision.sh
 ' sh "SELECT NOT EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('public','information_schema') AND nspname NOT LIKE 'pg_%') AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace) AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace = 'public'::regnamespace) AND NOT EXISTS (SELECT FROM pg_type WHERE typnamespace = 'public'::regnamespace)"
 compose run --pull never --rm --no-deps migrate
+compose exec -T db sh -ec '
+  export PGHOST=127.0.0.1 CMS_API_PASSWORD_FILE=/fixture/secrets/api_password CMS_WORKER_PASSWORD_FILE=/fixture/secrets/worker_password CMS_BACKUP_PASSWORD_FILE=/fixture/secrets/backup_password
+  sh /fixture/postgres/verify-runtime.sh
+'
 compose run --pull never --rm --no-deps bootstrap
 compose up -d --pull never --no-build --wait --wait-timeout 90 mailpit daraja-fixture
 compose up -d --pull never --wait --wait-timeout 120 nginx web api worker

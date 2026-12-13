@@ -25,18 +25,27 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, cms_api, cms_worker;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, cms_api, cms_worker;
 
 -- Clear direct column grants from prior manual configurations too.
-SELECT format(
-  'REVOKE ALL (%s) ON TABLE %I.%I FROM PUBLIC, cms_api, cms_worker',
-  string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum), n.nspname, c.relname
-)
-FROM pg_attribute a
-JOIN pg_class c ON c.oid = a.attrelid
-JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'public' AND c.relkind IN ('r','p')
-  AND a.attnum > 0 AND NOT a.attisdropped
-GROUP BY n.nspname, c.relname
-HAVING bool_or(a.attacl IS NOT NULL)
-\gexec
+DO $reset$
+DECLARE
+  revoke_statement text;
+BEGIN
+  FOR revoke_statement IN
+    SELECT format(
+      'REVOKE ALL (%s) ON TABLE %I.%I FROM PUBLIC, cms_api, cms_worker',
+      string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum), n.nspname, c.relname
+    )
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r','p')
+      AND a.attnum > 0 AND NOT a.attisdropped
+    GROUP BY n.nspname, c.relname
+    HAVING bool_or(a.attacl IS NOT NULL)
+  LOOP
+    EXECUTE revoke_statement;
+  END LOOP;
+END
+$reset$;
 
 GRANT SELECT, INSERT, DELETE ON
   "User", "AuthEmailToken", "Patient", "Visit", "RoleMenuDefault", "WorkspaceMenuDefault"

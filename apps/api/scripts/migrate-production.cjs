@@ -104,26 +104,17 @@ async function main() {
   );
   checkedCommand(
     'Runtime privilege application',
-    'psql',
+    process.execPath,
     [
-      '--no-psqlrc',
-      '--no-password',
-      '--quiet',
-      '--set',
-      'ON_ERROR_STOP=1',
+      cli,
+      'db',
+      'execute',
+      '--schema',
+      'prisma/schema.prisma',
       '--file',
-      resolve(api, 'prisma/production-grants.sql'),
+      'prisma/production-grants.sql',
     ],
-    {
-      env: {
-        PATH: process.env.PATH,
-        PGHOST: url.hostname,
-        PGPORT: url.port || '5432',
-        PGUSER: url.username,
-        PGPASSWORD: url.password,
-        PGDATABASE: database,
-      },
-    },
+    { cwd: api, env: { ...process.env, DATABASE_URL: url.toString() } },
   );
   console.log('Database migrations and explicit runtime grants applied.');
 }
