@@ -2,7 +2,7 @@
 
 ## Baseline and engineering
 
-Use Node 24.19.0 and pnpm 10.34.9. The exact Phase 10 starting revision and hosted run are recorded in the [baseline](01-baseline.md). Phase 11 checks use isolated infrastructure and synthetic accounts and patients.
+Phase 11 used Node 24.19.0 and pnpm 10.34.9. The exact Phase 10 starting revision and hosted run are recorded in the [baseline](01-baseline.md). Phase 11 checks use isolated infrastructure and synthetic accounts and patients.
 
 | Gate                                                     | Observed result                                                                                                                                                    |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

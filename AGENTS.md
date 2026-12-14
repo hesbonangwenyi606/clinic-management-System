@@ -1,6 +1,6 @@
 # Clinic Management System
 
-Use the pinned Node version in `.node-version` and the exact pnpm version in the root manifest. Use `pnpm install --frozen-lockfile`, `pnpm check` and `git diff --check`. Run focused filtered commands during development. For a filtered Turbo build use `pnpm exec turbo run build --filter=@cms/web` or `--filter=@cms/api`.
+Use the pinned Node version in `.node-version` and pnpm 11.23.0 as pinned in the root manifest. Use `pnpm install --frozen-lockfile`, `pnpm check` and `git diff --check`. Run focused filtered commands during development. For a filtered Turbo build use `pnpm exec turbo run build --filter=@cms/web` or `--filter=@cms/api`.
 
 - `apps/web` owns Next.js, UI, browser state, frontend validation and the API client.
 - `apps/api` owns NestJS, authentication, authorization enforcement, clinical and financial rules, Prisma, migrations, seeds and all database access. Future Redis, BullMQ and worker entry points belong here.

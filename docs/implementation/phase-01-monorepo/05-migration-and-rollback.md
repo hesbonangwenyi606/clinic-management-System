@@ -4,7 +4,7 @@ Keep the current environment file and local database volume. Save or set aside a
 
 ## Linux
 
-Use your Node version manager to select the version in `.node-version` with `nvm use "$(cat .node-version)"` and use Corepack or the official pnpm installer to make pnpm 10.34.9 available. Check both pins before installing.
+Use your Node version manager to select the version in `.node-version` with `nvm use "$(cat .node-version)"` and use Corepack or the official pnpm installer to make the root packageManager version (pnpm 11.23.0) available. Check both pins before installing.
 
 ```bash
 node --version

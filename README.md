@@ -82,9 +82,9 @@ The NestJS API keeps existing `/api/v1/operations` routes. The controller delega
 
 ## Requirements
 
-- Node.js 24.19.0 is the reproducible pin in `.node-version`. The workspace accepts Node.js `>=24.19.0 <25` and requires pnpm 10.34.9.
+- Node.js 24.19.0 is the reproducible pin in `.node-version`. The workspace accepts Node.js `>=24.19.0 <25` and requires pnpm 11.23.0.
 - PostgreSQL 16 or Docker with the Compose plugin. Local backup and restore drills use PostgreSQL client tools.
-- Enable the pnpm shim with `corepack enable` if using Corepack. Use `pnpm.cmd` on Windows if PowerShell blocks `pnpm.ps1`.
+- Run `corepack enable` and `corepack install` from the root when using Corepack. Confirm `pnpm -v` prints `11.23.0`. The first install after pnpm 10 may prompt to recreate generated node_modules for the v11 store. Keep build approvals in `pnpm-workspace.yaml`. Use `pnpm.cmd` on Windows if PowerShell blocks `pnpm.ps1`.
 
 ## Local setup
 
