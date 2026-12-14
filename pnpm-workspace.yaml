@@ -3,9 +3,16 @@ packages:
   - 'packages/*'
 
 engineStrict: true
-onlyBuiltDependencies:
-  - '@prisma/engines'
-  - esbuild
+# Bound parallel registry transfers on constrained builders.
+networkConcurrency: 8
+fetchTimeout: 900000
+allowBuilds:
+  '@prisma/engines': true
+  esbuild: true
+  '@prisma/client': false
+  prisma: false
+  core-js: false
+  msgpackr-extract: false
 
 overrides:
   'next>postcss': 8.5.23

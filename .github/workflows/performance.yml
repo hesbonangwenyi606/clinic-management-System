@@ -25,6 +25,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            package.json
+            pnpm-workspace.yaml
       - name: Prepare the local fixture
         run: |
           sudo apt-get update

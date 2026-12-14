@@ -48,6 +48,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            package.json
+            pnpm-workspace.yaml
       - name: Enforce semantic version tag
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -131,6 +135,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            package.json
+            pnpm-workspace.yaml
       - run: pnpm install --frozen-lockfile
       - name: Apply migrations and run isolated integration suite
         env:
@@ -167,6 +175,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            package.json
+            pnpm-workspace.yaml
       - run: sudo apt-get update && sudo apt-get install -y chromium
       - run: pnpm install --frozen-lockfile && pnpm db:generate && pnpm build
       - name: Run isolated synthetic Chromium regression (50 milestones)

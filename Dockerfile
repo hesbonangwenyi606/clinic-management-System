@@ -9,13 +9,13 @@ FROM node-runtime AS prisma-runtime
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 
 FROM prisma-runtime AS workspace
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_HOME=/opt/corepack NEXT_TELEMETRY_DISABLED=1 TURBO_TELEMETRY_DISABLED=1
+ENV pnpm_config_store_dir=/pnpm/store PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_HOME=/opt/corepack NEXT_TELEMETRY_DISABLED=1 TURBO_TELEMETRY_DISABLED=1
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/access/package.json packages/access/package.json
-RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir=/pnpm/store
+RUN --mount=type=cache,target=/pnpm/store,sharing=locked --mount=type=cache,target=/root/.cache/pnpm,sharing=locked test "$(pnpm --version)" = "$(node -p "require('./package.json').engines.pnpm")" && pnpm install --frozen-lockfile
 COPY turbo.json .node-version .prettierrc ./
 COPY apps ./apps
 COPY packages ./packages
@@ -24,7 +24,7 @@ FROM workspace AS api-build
 RUN pnpm exec turbo run build --filter=@cms/api
 # Deploy uses a pruned frozen lockfile and can fetch its exact artifacts if
 # the BuildKit content store was not restored with the workspace layers.
-RUN --mount=type=cache,target=/pnpm/store pnpm --config.inject-workspace-packages=true --filter @cms/api deploy --prefer-offline --ignore-scripts --prod --store-dir=/pnpm/store /runtime
+RUN --mount=type=cache,target=/pnpm/store,sharing=locked --mount=type=cache,target=/root/.cache/pnpm,sharing=locked pnpm --config.inject-workspace-packages=true --filter @cms/api deploy --prefer-offline --ignore-scripts --prod /runtime
 # Prisma's default generator writes alongside the resolved client. Deployment
 # creates a different virtual store, so transfer the generated engine and client.
 RUN node -e 'const fs = require("node:fs"); const path = require("node:path"); const client = (from) => path.resolve(path.dirname(require.resolve("@prisma/client/package.json", { paths: [from] })), "../../.prisma"); fs.cpSync(client("/app/apps/api"), client("/runtime"), { recursive: true });'
@@ -36,7 +36,7 @@ CMD ["node", "apps/api/scripts/initialize.cjs"]
 
 FROM migrate AS production-migrate-build
 USER root
-RUN --mount=type=cache,target=/pnpm/store pnpm --config.inject-workspace-packages=true --filter @cms/api deploy --prefer-offline --ignore-scripts --prod=false --store-dir=/pnpm/store /migration-runtime
+RUN --mount=type=cache,target=/pnpm/store,sharing=locked --mount=type=cache,target=/root/.cache/pnpm,sharing=locked pnpm --config.inject-workspace-packages=true --filter @cms/api deploy --prefer-offline --ignore-scripts --prod=false /migration-runtime
 RUN node -e 'const fs = require("node:fs"); const path = require("node:path"); const client = (from) => path.resolve(path.dirname(require.resolve("@prisma/client/package.json", { paths: [from] })), "../../.prisma"); fs.cpSync(client("/app/apps/api"), client("/migration-runtime"), { recursive: true });'
 # The private migration network cannot download an engine at runtime.
 RUN node -e '\
@@ -90,7 +90,7 @@ FROM workspace AS web-build
 ARG NEXT_PUBLIC_API_URL=http://localhost:3001
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm exec turbo run build --filter=@cms/web
-RUN --mount=type=cache,target=/pnpm/store pnpm --config.inject-workspace-packages=true --filter @cms/web deploy --prefer-offline --ignore-scripts --prod --store-dir=/pnpm/store /runtime
+RUN --mount=type=cache,target=/pnpm/store,sharing=locked --mount=type=cache,target=/root/.cache/pnpm,sharing=locked pnpm --config.inject-workspace-packages=true --filter @cms/web deploy --prefer-offline --ignore-scripts --prod /runtime
 # Next 15 loads TypeScript config through a runtime TypeScript dependency.
 # Keep the default export in an ES module for the production-only installation.
 RUN pnpm --filter @cms/web exec tsc next.config.ts --target es2022 --module es2022 --moduleResolution bundler --skipLibCheck --outDir /runtime-config \
